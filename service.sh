@@ -11,43 +11,70 @@
 # 6. Media scanning (all environments)
 
 MODDIR="${0%/*}"
+[ "$MODDIR" = "$0" ] || [ -z "$MODDIR" ] && MODDIR="."
 
-# ─── Logging ─────────────────────────────────────────────────────────
-LOGFILE="$MODDIR/service.log"
-if [ -f "$LOGFILE" ]; then
-  log_size=$(wc -c < "$LOGFILE" 2>/dev/null | tr -d ' ')
-  if [ -n "$log_size" ] && [ "$log_size" -gt 204800 ]; then
-    mv -f "$LOGFILE" "${LOGFILE}.old" 2>/dev/null
-  fi
+# ─── Unified Logging Engine ──────────────────────────────────────────
+CURRENT_STAGE="SERVICE"
+if [ -f "$MODDIR/log_utils.sh" ]; then
+  . "$MODDIR/log_utils.sh"
+fi
+
+if ! command -v mod_log >/dev/null 2>&1; then
+  mod_log() { echo "$(date '+%Y-%m-%d %H:%M:%S') [SERVICE] [$2] $3" >> "$MODDIR/service.log" 2>/dev/null; }
+  log_info() { mod_log "SERVICE" "INFO" "$1"; }
+  log_warn() { mod_log "SERVICE" "WARN" "$1"; }
+  log_error() { mod_log "SERVICE" "ERROR" "$1"; }
+  log_success() { mod_log "SERVICE" "SUCCESS" "$1"; }
+  mod_log_banner() { echo "=== STAGE: $1 ===" >> "$MODDIR/service.log" 2>/dev/null; }
+  mod_log_device_info() { :; }
+  mod_log_phase() { echo "--- [$1] $2 ---" >> "$MODDIR/service.log" 2>/dev/null; }
+  mod_log_end() { echo "=== END: $1 ===" >> "$MODDIR/service.log" 2>/dev/null; }
 fi
 
 log() {
-  echo "$(date '+%Y-%m-%d %H:%M:%S') [SERVICE] $1" >> "$LOGFILE" 2>/dev/null
+  case "$1" in
+    INFO:\ *)    log_info "${1#INFO: }" ;;
+    WARN:\ *)    log_warn "${1#WARN: }" ;;
+    ERROR:\ *)   log_error "${1#ERROR: }" ;;
+    DIAG:\ *)    mod_log "SERVICE" "DIAG" "${1#DIAG: }" ;;
+    WATCHER:\ *) mod_log "WATCHER" "INFO" "${1#WATCHER: }" ;;
+    *)           log_info "$1" ;;
+  esac
 }
 
-log "================================================"
-log "Sound_And_Emoji_IOS service.sh started"
-log "Device: $(getprop ro.product.model)"
-log "Manufacturer: $(getprop ro.product.manufacturer)"
-log "Brand: $(getprop ro.product.brand)"
-log "Android: $(getprop ro.build.version.release) (API $(getprop ro.build.version.sdk))"
-log "Fingerprint: $(getprop ro.build.fingerprint)"
-log "OneUI: $(getprop ro.build.version.oneui 2>/dev/null)"
-log "================================================"
+mod_log_banner "SERVICE RUNTIME"
+mod_log_device_info
 
 # ─── Detect environment ─────────────────────────────────────────────
-# Detection priority: filesystem presence > environment variables
-# $KSU/$APATCH may exist in some KSU/APatch versions during script exec
+# Detection priority: runtime env vars > running daemon > /data/adb/ files
 IS_KSU=false
 IS_APATCH=false
 IS_MAGISK=false
-if [ -d "/data/adb/ksu" ] || [ -f "/data/adb/ksud" ] || [ "$KSU" = "true" ]; then
+if [ "$KSU" = "true" ] || [ -n "$KSU_VER_CODE" ] || [ -n "$KSU_VER" ]; then
   IS_KSU=true
   ROOT_MGR="KernelSU"
-elif [ -d "/data/adb/ap" ] || [ -n "$APATCH" ]; then
+elif [ "$APATCH" = "true" ] || [ -n "$APATCH_VER_CODE" ] || [ -n "$APATCH_VER" ]; then
   IS_APATCH=true
   ROOT_MGR="APatch"
-elif [ -d "/data/adb/magisk" ]; then
+elif [ -n "$MAGISK_VER_CODE" ] || [ -n "$MAGISK_VER" ]; then
+  IS_MAGISK=true
+  ROOT_MGR="Magisk"
+elif pidof ksud >/dev/null 2>&1; then
+  IS_KSU=true
+  ROOT_MGR="KernelSU"
+elif pidof apd >/dev/null 2>&1; then
+  IS_APATCH=true
+  ROOT_MGR="APatch"
+elif pidof magiskd >/dev/null 2>&1; then
+  IS_MAGISK=true
+  ROOT_MGR="Magisk"
+elif [ -d "/data/adb/ksu" ] || [ -f "/data/adb/ksud" ]; then
+  IS_KSU=true
+  ROOT_MGR="KernelSU"
+elif [ -d "/data/adb/ap" ] || [ -f "/data/adb/apd" ]; then
+  IS_APATCH=true
+  ROOT_MGR="APatch"
+elif [ -d "/data/adb/magisk" ] || command -v magisk >/dev/null 2>&1; then
   IS_MAGISK=true
   ROOT_MGR="Magisk"
 else
@@ -55,181 +82,34 @@ else
 fi
 log "INFO: Root manager detected: $ROOT_MGR"
 
-# ─── OPPO/OnePlus/Realme Detection ──────────────────────────────────
-# OxygenOS/ColorOS camera app (OplusCamera) breaks when camera sound
-# properties are overridden via resetprop. Detect these devices so we
-# can skip camera-specific property overrides at runtime.
+# ─── Device Detection via device_detect.sh ──────────────────────────
+# Unified detection: loads DETECT_MANUFACTURER, DETECT_ROM_TYPE, DETECT_ROM_NAME etc.
+DETECT_ROM_TYPE="Stock OEM"
+DETECT_MANUFACTURER="Generic (AOSP)"
+DETECT_ROM_NAME="Android Stock / AOSP"
+if [ -f "$MODDIR/device_detect.sh" ]; then
+  eval "$(sh "$MODDIR/device_detect.sh" prop 2>/dev/null)"
+  [ -n "$DETECT_ROOT_MGR" ] && [ "$DETECT_ROOT_MGR" != "Unknown Root" ] && ROOT_MGR="$DETECT_ROOT_MGR"
+fi
+log "INFO: Root manager updated: $ROOT_MGR"
+
+# OPPO/OnePlus/Realme: OxygenOS/ColorOS camera app (OplusCamera) breaks when camera
+# sound properties are overridden via resetprop. Only flag IS_OPPO on actual Stock OEM.
 IS_OPPO=false
-OPPO_ROM=$(getprop ro.oplus.image.my_manifest 2>/dev/null)
-if [ -n "$OPPO_ROM" ]; then
-  IS_OPPO=true
-elif [ "$(getprop ro.product.manufacturer 2>/dev/null | tr '[:upper:]' '[:lower:]')" = "oppo" ]; then
-  IS_OPPO=true
-elif [ "$(getprop ro.product.brand 2>/dev/null | tr '[:upper:]' '[:lower:]')" = "oneplus" ]; then
-  IS_OPPO=true
-elif [ "$(getprop ro.product.brand 2>/dev/null | tr '[:upper:]' '[:lower:]')" = "realme" ]; then
-  IS_OPPO=true
-elif [ "$(getprop ro.product.manufacturer 2>/dev/null | tr '[:upper:]' '[:lower:]')" = "oplus" ]; then
-  IS_OPPO=true
+if [ "$DETECT_ROM_TYPE" != "Custom AOSP" ]; then
+  case "$DETECT_MANUFACTURER" in
+    OPPO|OnePlus|Realme) IS_OPPO=true ;;
+  esac
 fi
 log "INFO: OPPO/OnePlus/Realme detected: $IS_OPPO"
 
-# ─── Custom AOSP ROM Detection ──────────────────────────────────────
-# Multi-layered inspection across:
-#   1. System properties (getprop)
-#   2. build.prop files on disk (bypasses SELinux property context restrictions)
-#   3. ROM-specific priv-app / app packages on filesystem
-#   4. Android Package Manager (pm list packages)
-#   5. Hardware vs Framework absence (fallback)
+# ─── Custom AOSP ROM Detection (via device_detect.sh) ────────────
+# All ROM detection is now centralized in device_detect.sh
+# Variables DETECT_ROM_TYPE, DETECT_MANUFACTURER, DETECT_ROM_NAME
+# were already loaded above.
 AOSP_ROM_NAME="None (OEM Stock)"
-
-# Layer 1: System Properties via getprop
-crd_v=$(getprop ro.crdroid.display.version 2>/dev/null)
-[ -z "$crd_v" ] && crd_v=$(getprop ro.crdroid.version 2>/dev/null)
-[ -z "$crd_v" ] && crd_v=$(getprop ro.crdroid.build.version 2>/dev/null)
-[ -z "$crd_v" ] && crd_v=$(getprop ro.cr.version 2>/dev/null)
-crd_v="${crd_v#v}"
-crd_v="${crd_v#V}"
-
-lin_v=$(getprop ro.lineage.display.version 2>/dev/null)
-[ -z "$lin_v" ] && lin_v=$(getprop ro.lineage.version 2>/dev/null)
-[ -z "$lin_v" ] && lin_v=$(getprop ro.lineage.build.version 2>/dev/null)
-lin_v="${lin_v#v}"
-lin_v="${lin_v#V}"
-
-axi_v=$(getprop ro.axion.display.version 2>/dev/null)
-[ -z "$axi_v" ] && axi_v=$(getprop ro.axion.version 2>/dev/null)
-axi_v="${axi_v#v}"
-axi_v="${axi_v#V}"
-
-evo_v=$(getprop ro.evolution.display.version 2>/dev/null)
-[ -z "$evo_v" ] && evo_v=$(getprop ro.evolution.version 2>/dev/null)
-evo_v="${evo_v#v}"
-evo_v="${evo_v#V}"
-
-b_disp=$(getprop ro.build.display.id 2>/dev/null)
-m_prop=$(getprop ro.modversion 2>/dev/null)
-b_desc=$(getprop ro.build.description 2>/dev/null)
-b_flav=$(getprop ro.build.flavor 2>/dev/null)
-all_prop_str="$m_prop $b_disp $b_desc $b_flav"
-
-BUILD_PROP_FILES="/system/build.prop /system/etc/build.prop /system_ext/build.prop /system_ext/etc/build.prop /product/build.prop /product/etc/build.prop /vendor/build.prop /odm/etc/build.prop /system/system/build.prop"
-
-if [ -n "$crd_v" ] || [ -n "$(getprop ro.crdroid.device 2>/dev/null)" ] || echo "$all_prop_str" | grep -qi "crdroid"; then
-  AOSP_ROM_NAME="crDroid${crd_v:+ (v$crd_v)}"
-elif [ -n "$lin_v" ] || echo "$all_prop_str" | grep -qi "lineage"; then
-  AOSP_ROM_NAME="LineageOS${lin_v:+ (v$lin_v)}"
-elif [ -n "$axi_v" ] || echo "$all_prop_str" | grep -qi "axion"; then
-  AOSP_ROM_NAME="Axion OS${axi_v:+ (v$axi_v)}"
-elif [ -n "$evo_v" ] || echo "$all_prop_str" | grep -qi "evolution"; then
-  AOSP_ROM_NAME="Evolution X${evo_v:+ (v$evo_v)}"
-elif echo "$all_prop_str" | grep -qi "pixelos"; then
-  AOSP_ROM_NAME="PixelOS"
-elif echo "$all_prop_str" | grep -qi "rising"; then
-  AOSP_ROM_NAME="RisingOS"
-elif echo "$all_prop_str" | grep -qi "matrixx"; then
-  AOSP_ROM_NAME="Project Matrixx"
-elif echo "$all_prop_str" | grep -qi "derp"; then
-  AOSP_ROM_NAME="DerpFest"
-fi
-
-# Layer 2: build.prop files direct inspection
-if [ "$AOSP_ROM_NAME" = "None (OEM Stock)" ]; then
-  raw_crd=$(grep -m1 -h -iE "^ro\.crdroid\.(display\.)?version=" $BUILD_PROP_FILES 2>/dev/null | head -n1 | cut -d= -f2)
-  if [ -n "$raw_crd" ]; then
-    raw_crd="${raw_crd#v}"
-    raw_crd="${raw_crd#V}"
-    AOSP_ROM_NAME="crDroid (v$raw_crd)"
-  elif grep -q -m1 -iE "ro\.crdroid|crdroid" $BUILD_PROP_FILES 2>/dev/null; then
-    AOSP_ROM_NAME="crDroid"
-  fi
-
-  if [ "$AOSP_ROM_NAME" = "None (OEM Stock)" ]; then
-    raw_lin=$(grep -m1 -h -iE "^ro\.lineage\.(display\.)?version=" $BUILD_PROP_FILES 2>/dev/null | head -n1 | cut -d= -f2)
-    if [ -n "$raw_lin" ]; then
-      raw_lin="${raw_lin#v}"
-      raw_lin="${raw_lin#V}"
-      AOSP_ROM_NAME="LineageOS (v$raw_lin)"
-    elif grep -q -m1 -i "lineage" $BUILD_PROP_FILES 2>/dev/null; then
-      AOSP_ROM_NAME="LineageOS"
-    fi
-  fi
-
-  if [ "$AOSP_ROM_NAME" = "None (OEM Stock)" ]; then
-    raw_axi=$(grep -m1 -h -iE "^ro\.axion\.(display\.)?version=" $BUILD_PROP_FILES 2>/dev/null | head -n1 | cut -d= -f2)
-    if [ -n "$raw_axi" ]; then
-      raw_axi="${raw_axi#v}"
-      raw_axi="${raw_axi#V}"
-      AOSP_ROM_NAME="Axion OS (v$raw_axi)"
-    elif grep -q -m1 -i "axion" $BUILD_PROP_FILES 2>/dev/null; then
-      AOSP_ROM_NAME="Axion OS"
-    fi
-  fi
-
-  if [ "$AOSP_ROM_NAME" = "None (OEM Stock)" ]; then
-    raw_evo=$(grep -m1 -h -iE "^ro\.evolution\.(display\.)?version=" $BUILD_PROP_FILES 2>/dev/null | head -n1 | cut -d= -f2)
-    if [ -n "$raw_evo" ]; then
-      raw_evo="${raw_evo#v}"
-      raw_evo="${raw_evo#V}"
-      AOSP_ROM_NAME="Evolution X (v$raw_evo)"
-    elif grep -q -m1 -i "evolution" $BUILD_PROP_FILES 2>/dev/null; then
-      AOSP_ROM_NAME="Evolution X"
-    fi
-  fi
-fi
-
-# Layer 3: Filesystem package / priv-app directory inspection
-if [ "$AOSP_ROM_NAME" = "None (OEM Stock)" ]; then
-  for p in /system /system_ext /product /system/system_ext /system/product; do
-    if [ -d "$p/priv-app/crDroidSettings" ] || [ -d "$p/app/crDroidSettings" ] || [ -d "$p/priv-app/crDroid" ] || [ -d "$p/priv-app/crDroidParts" ] || [ -f "$p/etc/permissions/org.crdroid.xml" ]; then
-      AOSP_ROM_NAME="crDroid"
-      break
-    elif [ -d "$p/priv-app/LineageParts" ] || [ -d "$p/priv-app/LineageSettings" ] || [ -f "$p/etc/permissions/org.lineageos.xml" ]; then
-      AOSP_ROM_NAME="LineageOS"
-      break
-    elif [ -d "$p/priv-app/AxionSettings" ] || [ -d "$p/priv-app/AxionParts" ] || [ -f "$p/etc/permissions/org.axion.xml" ]; then
-      AOSP_ROM_NAME="Axion OS"
-      break
-    elif [ -d "$p/priv-app/Evolver" ] || [ -d "$p/priv-app/EvolutionSettings" ]; then
-      AOSP_ROM_NAME="Evolution X"
-      break
-    fi
-  done
-fi
-
-# Layer 4: Android Package Manager (pm list packages)
-if [ "$AOSP_ROM_NAME" = "None (OEM Stock)" ]; then
-  all_pkgs=$(pm list packages 2>/dev/null)
-  if echo "$all_pkgs" | grep -qiE "org\.crdroid|com\.crdroid"; then
-    AOSP_ROM_NAME="crDroid"
-  elif echo "$all_pkgs" | grep -qiE "org\.lineageos"; then
-    AOSP_ROM_NAME="LineageOS"
-  elif echo "$all_pkgs" | grep -qiE "org\.axion"; then
-    AOSP_ROM_NAME="Axion OS"
-  elif echo "$all_pkgs" | grep -qiE "com\.evolution|org\.evolution"; then
-    AOSP_ROM_NAME="Evolution X"
-  elif echo "$all_pkgs" | grep -qiE "org\.pixelos"; then
-    AOSP_ROM_NAME="PixelOS"
-  elif echo "$all_pkgs" | grep -qiE "org\.derpfest"; then
-    AOSP_ROM_NAME="DerpFest"
-  elif echo "$all_pkgs" | grep -qiE "org\.rising"; then
-    AOSP_ROM_NAME="RisingOS"
-  elif echo "$all_pkgs" | grep -qiE "org\.matrixx"; then
-    AOSP_ROM_NAME="Project Matrixx"
-  fi
-fi
-
-# Layer 5: Fallbacks
-if [ "$AOSP_ROM_NAME" = "None (OEM Stock)" ]; then
-  if [ -n "$(getprop ro.rom.version 2>/dev/null)" ]; then
-    AOSP_ROM_NAME="Custom AOSP (v$(getprop ro.rom.version 2>/dev/null))"
-  elif [ -z "$(getprop ro.miui.ui.version.name 2>/dev/null)" ] && [ -z "$(getprop ro.mi.os.version.name 2>/dev/null)" ] && [ -z "$(getprop ro.build.version.oneui 2>/dev/null)" ]; then
-    if [ ! -d "/system/priv-app/MiuiSystemUI" ] && [ ! -d "/product/priv-app/MiuiSystemUI" ]; then
-      case "$(getprop ro.product.manufacturer 2>/dev/null | tr '[:upper:]' '[:lower:]')" in
-        xiaomi|poco|redmi|samsung) AOSP_ROM_NAME="AOSP Custom / Pure AOSP" ;;
-      esac
-    fi
-  fi
+if [ "$DETECT_ROM_TYPE" = "Custom AOSP" ]; then
+  AOSP_ROM_NAME="$DETECT_ROM_NAME"
 fi
 log "INFO: Custom AOSP ROM detected: $AOSP_ROM_NAME"
 
@@ -240,12 +120,13 @@ detect_audio_base() {
   AUDIO_BASE=""
   AUDIO_BASES_ALL=""
   for candidate in \
-    /system/product/media/audio \
+    /system/media/audio \
     /product/media/audio \
+    /system/product/media/audio \
     /system_ext/media/audio \
+    /system/system_ext/media/audio \
     /vendor/media/audio \
     /odm/media/audio \
-    /system/media/audio \
     /omc/media/audio \
     /system/omc/media/audio \
     /system/prism/media/audio \
@@ -276,90 +157,220 @@ detect_audio_base() {
 
 detect_audio_base
 
+# ── Dynamic File Resolver: Finds the actual physical sound file on the device ──
+resolve_audio_file() {
+  local rel1="$1"
+  local rel2="$2"
+  local rel3="$3"
+
+  for base in /system/media/audio /product/media/audio /system/product/media/audio /system_ext/media/audio /system/system_ext/media/audio /odm/media/audio /vendor/media/audio /omc/media/audio /system/omc/media/audio /system/prism/media/audio /optics/media/audio /system/optics/media/audio /my_product/media/audio /my_region/media/audio /my_stock/media/audio /my_heytap/media/audio /my_carrier/media/audio /vgc/media/audio /cust/media/audio; do
+    if [ -n "$rel1" ] && [ -f "$base/$rel1" ]; then
+      echo "$base/$rel1"
+      return 0
+    fi
+    if [ -n "$rel2" ] && [ -f "$base/$rel2" ]; then
+      echo "$base/$rel2"
+      return 0
+    fi
+    if [ -n "$rel3" ] && [ -f "$base/$rel3" ]; then
+      echo "$base/$rel3"
+      return 0
+    fi
+  done
+  return 1
+}
+
 # ─── GMS Font Services Definitions ──────────────────────────────────
 GMS_FONT_PROVIDER="com.google.android.gms/com.google.android.gms.fonts.provider.FontsProvider"
 GMS_FONT_UPDATER="com.google.android.gms/com.google.android.gms.fonts.update.UpdateSchedulerService"
+
+# ─── Load Module Configuration ──────────────────────────────────────
+if [ -f "/data/adb/sound_and_emoji_config.prop" ]; then
+  . "/data/adb/sound_and_emoji_config.prop"
+elif [ -f "$MODDIR/config.prop" ]; then
+  . "$MODDIR/config.prop"
+else
+  CONFIG_SOUNDS_CHARGING=1
+  CONFIG_SOUNDS_LOCK_UNLOCK=1
+  CONFIG_SOUNDS_KEYBOARD=1
+  CONFIG_SOUNDS_CAMERA=1
+  CONFIG_SOUNDS_TOUCH=1
+  CONFIG_SOUNDS_RINGTONES=1
+  CONFIG_SOUNDS_NOTIFICATIONS=1
+  CONFIG_SOUNDS_ALARMS=1
+  CONFIG_VISUAL_EMOJIS=1
+  CONFIG_VISUAL_FONTS=1
+fi
+log "INFO: Configuration loaded (charging=${CONFIG_SOUNDS_CHARGING}, lock=${CONFIG_SOUNDS_LOCK_UNLOCK}, kb=${CONFIG_SOUNDS_KEYBOARD}, cam=${CONFIG_SOUNDS_CAMERA}, emojis=${CONFIG_VISUAL_EMOJIS})"
 
 # ─── Clean Dynamic System Font Caches ─────────────────────────────────
 # Remove ALL downloaded Google font updates and LOCK the directory so GMS
 # cannot re-download stock emoji fonts. Our module overlay in /system/fonts/
 # already contains NotoColorEmoji.ttf and NotoColorEmojiFlags.ttf with iOS
 # flag bitmaps — clearing /data/fonts/files/ ensures the overlay wins.
-log "INFO: Cleaning dynamic font caches..."
-if [ -d /data/fonts/files ]; then
-  chattr -i /data/fonts/files 2>/dev/null
-  rm -rf /data/fonts/files/* 2>/dev/null
-  chattr +i /data/fonts/files 2>/dev/null
-  log "INFO: /data/fonts/files/ cleaned and locked (chattr +i)"
-fi
-rm -f /data/system/font_config.xml 2>/dev/null
-if [ -d /data/fonts ]; then
-  chmod 771 /data/fonts 2>/dev/null
-  chown system:system /data/fonts 2>/dev/null
-  chcon u:object_r:font_data_file:s0 /data/fonts 2>/dev/null
-fi
-
-# ─── Clean GMS font caches ───────────────────────────────────────────
-for gms_dir in /data/data/com.google.android.gms/files/fonts /data/user/*/com.google.android.gms/files/fonts; do
-  if [ -d "$gms_dir" ]; then
-    rm -rf "$gms_dir"/* 2>/dev/null
+if [ "${CONFIG_VISUAL_EMOJIS:-1}" = "1" ]; then
+  log "INFO: Cleaning dynamic font caches..."
+  if [ -d /data/fonts/files ]; then
+    chattr -i /data/fonts/files 2>/dev/null
+    rm -rf /data/fonts/files/* 2>/dev/null
+    chattr +i /data/fonts/files 2>/dev/null
+    log "INFO: /data/fonts/files/ cleaned and locked (chattr +i)"
   fi
-done
+  rm -f /data/system/font_config.xml 2>/dev/null
+  if [ -d /data/fonts ]; then
+    chmod 771 /data/fonts 2>/dev/null
+    chown system:system /data/fonts 2>/dev/null
+    chcon u:object_r:font_data_file:s0 /data/fonts 2>/dev/null
+  fi
+
+  # ─── Clean GMS font caches ───────────────────────────────────────────
+  for gms_dir in /data/data/com.google.android.gms/files/fonts /data/user/*/com.google.android.gms/files/fonts; do
+    if [ -d "$gms_dir" ]; then
+      rm -rf "$gms_dir"/* 2>/dev/null
+    fi
+  done
+else
+  if [ -d /data/fonts/files ]; then
+    chattr -i /data/fonts/files 2>/dev/null
+    log "INFO: Emojis disabled — /data/fonts/files/ unlocked"
+  fi
+fi
 
 # ─── Force Sound Properties via resetprop ────────────────────────────
 set_sound_props_for_base() {
   local base="$1"
-  [ -z "$base" ] && return
-  log "INFO: Setting sound props for base: $base"
+  log "INFO: Setting sound properties (checking active user configuration)..."
 
-  local key_std="KeypressStandard.ogg"
-  [ ! -f "${base}/ui/KeypressStandard.ogg" ] && [ -f "${base}/ui/keypress_standard.ogg" ] && key_std="keypress_standard.ogg"
-  local key_spc="KeypressSpacebar.ogg"
-  [ ! -f "${base}/ui/KeypressSpacebar.ogg" ] && [ -f "${base}/ui/keypress_spacebar.ogg" ] && key_spc="keypress_spacebar.ogg"
-  local key_del="KeypressDelete.ogg"
-  [ ! -f "${base}/ui/KeypressDelete.ogg" ] && [ -f "${base}/ui/keypress_delete.ogg" ] && key_del="keypress_delete.ogg"
-  local key_ret="KeypressReturn.ogg"
-  [ ! -f "${base}/ui/KeypressReturn.ogg" ] && [ -f "${base}/ui/keypress_return.ogg" ] && key_ret="keypress_return.ogg"
-  local key_inv="KeypressInvalid.ogg"
-  [ ! -f "${base}/ui/KeypressInvalid.ogg" ] && [ -f "${base}/ui/keypress_invalid.ogg" ] && key_inv="keypress_invalid.ogg"
+  # Ringtones, Notifications, Alarms
+  if [ "$CONFIG_SOUNDS_RINGTONES" = "1" ]; then
+    resetprop ro.config.ringtone IOSDefaultRingtone.ogg
+  elif [ "$(getprop ro.config.ringtone 2>/dev/null)" = "IOSDefaultRingtone.ogg" ]; then
+    resetprop -d ro.config.ringtone 2>/dev/null
+  fi
 
-  local lock_f="Lock.ogg"
-  [ ! -f "${base}/ui/Lock.ogg" ] && [ -f "${base}/ui/lock.ogg" ] && lock_f="lock.ogg"
-  local unlock_f="Unlock.ogg"
-  [ ! -f "${base}/ui/Unlock.ogg" ] && [ -f "${base}/ui/unlock.ogg" ] && unlock_f="unlock.ogg"
+  if [ "$CONFIG_SOUNDS_NOTIFICATIONS" = "1" ]; then
+    resetprop ro.config.notification_sound IOSDefaultMessageNotification.ogg
+  elif [ "$(getprop ro.config.notification_sound 2>/dev/null)" = "IOSDefaultMessageNotification.ogg" ]; then
+    resetprop -d ro.config.notification_sound 2>/dev/null
+  fi
 
-  resetprop ro.config.ringtone IOSDefaultRingtone.ogg
-  resetprop ro.config.notification_sound IOSDefaultMessageNotification.ogg
-  resetprop ro.config.alarm_alert IOSDefaultAlarm.ogg
+  if [ "$CONFIG_SOUNDS_ALARMS" = "1" ]; then
+    resetprop ro.config.alarm_alert IOSDefaultAlarm.ogg
+  elif [ "$(getprop ro.config.alarm_alert 2>/dev/null)" = "IOSDefaultAlarm.ogg" ]; then
+    resetprop -d ro.config.alarm_alert 2>/dev/null
+  fi
 
-  resetprop ro.config.lock_sound "${base}/ui/${lock_f}"
-  resetprop ro.config.unlock_sound "${base}/ui/${unlock_f}"
-  resetprop ro.config.sound_fx_key "${base}/ui/${key_std}"
-  resetprop ro.config.sound_fx_keypress_standard "${base}/ui/${key_std}"
-  resetprop ro.config.sound_fx_keypress_spacebar "${base}/ui/${key_spc}"
-  resetprop ro.config.sound_fx_keypress_delete "${base}/ui/${key_del}"
-  resetprop ro.config.sound_fx_keypress_return "${base}/ui/${key_ret}"
-  resetprop ro.config.sound_fx_keypress_invalid "${base}/ui/${key_inv}"
+  # Lock & Unlock
+  if [ "$CONFIG_SOUNDS_LOCK_UNLOCK" = "1" ]; then
+    local lock_p=$(resolve_audio_file "ui/Lock.ogg" "ui/lock.ogg" "ui/MiLock.ogg")
+    local unlock_p=$(resolve_audio_file "ui/Unlock.ogg" "ui/unlock.ogg" "ui/MiUnlock.ogg")
+    local trust_p=$(resolve_audio_file "ui/Trusted.ogg" "ui/trusted.ogg")
+    [ -n "$lock_p" ] && resetprop ro.config.lock_sound "$lock_p" 2>/dev/null
+    [ -n "$unlock_p" ] && resetprop ro.config.unlock_sound "$unlock_p" 2>/dev/null
+    [ -n "$trust_p" ] && resetprop ro.config.trusted_sound "$trust_p" 2>/dev/null
+  else
+    local rom_lock_p=$(resolve_audio_file "ui/Lock.ogg" "ui/lock.ogg" "ui/MiLock.ogg")
+    local rom_unlock_p=$(resolve_audio_file "ui/Unlock.ogg" "ui/unlock.ogg" "ui/MiUnlock.ogg")
+    if [ -n "$rom_lock_p" ]; then
+      resetprop ro.config.lock_sound "$rom_lock_p" 2>/dev/null
+    else
+      resetprop -d ro.config.lock_sound 2>/dev/null
+    fi
+    if [ -n "$rom_unlock_p" ]; then
+      resetprop ro.config.unlock_sound "$rom_unlock_p" 2>/dev/null
+    else
+      resetprop -d ro.config.unlock_sound 2>/dev/null
+    fi
+    resetprop -d ro.config.trusted_sound 2>/dev/null
+  fi
+
+  # Keyboard
+  if [ "$CONFIG_SOUNDS_KEYBOARD" = "1" ]; then
+    local key_std=$(resolve_audio_file "ui/KeypressStandard.ogg" "ui/keypressstandard.ogg" "ui/keypress_standard.ogg")
+    local key_spc=$(resolve_audio_file "ui/KeypressSpacebar.ogg" "ui/keypressspacebar.ogg" "ui/keypress_spacebar.ogg")
+    local key_del=$(resolve_audio_file "ui/KeypressDelete.ogg" "ui/keypressdelete.ogg" "ui/keypress_delete.ogg")
+    local key_ret=$(resolve_audio_file "ui/KeypressReturn.ogg" "ui/keypressreturn.ogg" "ui/keypress_return.ogg")
+    local key_inv=$(resolve_audio_file "ui/KeypressInvalid.ogg" "ui/keypressinvalid.ogg" "ui/keypress_invalid.ogg")
+    if [ -n "$key_std" ]; then
+      resetprop ro.config.sound_fx_key "$key_std" 2>/dev/null
+      resetprop ro.config.sound_fx_keypress_standard "$key_std" 2>/dev/null
+      [ -n "$key_spc" ] && resetprop ro.config.sound_fx_keypress_spacebar "$key_spc" 2>/dev/null
+      [ -n "$key_del" ] && resetprop ro.config.sound_fx_keypress_delete "$key_del" 2>/dev/null
+      [ -n "$key_ret" ] && resetprop ro.config.sound_fx_keypress_return "$key_ret" 2>/dev/null
+      [ -n "$key_inv" ] && resetprop ro.config.sound_fx_keypress_invalid "$key_inv" 2>/dev/null
+    fi
+  else
+    local rom_key_std=$(resolve_audio_file "ui/KeypressStandard.ogg" "ui/keypressstandard.ogg" "ui/keypress_standard.ogg")
+    if [ -n "$rom_key_std" ]; then
+      resetprop ro.config.sound_fx_key "$rom_key_std" 2>/dev/null
+      resetprop ro.config.sound_fx_keypress_standard "$rom_key_std" 2>/dev/null
+    else
+      resetprop -d ro.config.sound_fx_key 2>/dev/null
+      resetprop -d ro.config.sound_fx_keypress_standard 2>/dev/null
+      resetprop -d ro.config.sound_fx_keypress_spacebar 2>/dev/null
+      resetprop -d ro.config.sound_fx_keypress_delete 2>/dev/null
+      resetprop -d ro.config.sound_fx_keypress_return 2>/dev/null
+      resetprop -d ro.config.sound_fx_keypress_invalid 2>/dev/null
+    fi
+  fi
+
   # Camera & Recorder — skip on OPPO/OnePlus/Realme (breaks OplusCamera)
   if [ "$IS_OPPO" != true ]; then
-    resetprop ro.config.camera_sound "${base}/ui/camera_click.ogg"
-    resetprop ro.config.camera_focus_sound "${base}/ui/camera_focus.ogg"
-    resetprop ro.config.camera_record_start "${base}/ui/VideoRecord.ogg"
-    resetprop ro.config.camera_record_stop "${base}/ui/VideoStop.ogg"
-    resetprop ro.config.shutter_sound "${base}/ui/camera_click.ogg"
-  else
-    log "INFO: Skipping camera sound props (OPPO/OnePlus/Realme detected)"
+    if [ "$CONFIG_SOUNDS_CAMERA" = "1" ]; then
+      local cam_f=$(resolve_audio_file "ui/camera_click.ogg" "ui/Shutter.ogg" "ui/shutter.ogg")
+      local foc_f=$(resolve_audio_file "ui/camera_focus.ogg" "ui/cam_st_flanger.ogg" "ui/focus.ogg")
+      local rec_s=$(resolve_audio_file "ui/VideoRecord.ogg" "ui/videorecord.ogg")
+      local rec_e=$(resolve_audio_file "ui/VideoStop.ogg" "ui/videostop.ogg")
+      [ -n "$cam_f" ] && resetprop ro.config.camera_sound "$cam_f" 2>/dev/null && resetprop ro.config.shutter_sound "$cam_f" 2>/dev/null
+      [ -n "$foc_f" ] && resetprop ro.config.camera_focus_sound "$foc_f" 2>/dev/null
+      [ -n "$rec_s" ] && resetprop ro.config.camera_record_start "$rec_s" 2>/dev/null
+      [ -n "$rec_e" ] && resetprop ro.config.camera_record_stop "$rec_e" 2>/dev/null
+      settings put system camera_sounds_enabled 1 2>/dev/null
+    else
+      local rom_cam=$(resolve_audio_file "ui/camera_click.ogg" "ui/Shutter.ogg" "ui/shutter.ogg")
+      local rom_foc=$(resolve_audio_file "ui/camera_focus.ogg" "ui/cam_st_flanger.ogg" "ui/focus.ogg")
+      if [ -n "$rom_cam" ]; then
+        resetprop ro.config.camera_sound "$rom_cam" 2>/dev/null
+        resetprop ro.config.shutter_sound "$rom_cam" 2>/dev/null
+      else
+        resetprop -d ro.config.camera_sound 2>/dev/null
+        resetprop -d ro.config.shutter_sound 2>/dev/null
+      fi
+      if [ -n "$rom_foc" ]; then
+        resetprop ro.config.camera_focus_sound "$rom_foc" 2>/dev/null
+      else
+        resetprop -d ro.config.camera_focus_sound 2>/dev/null
+      fi
+      resetprop -d ro.config.camera_record_start 2>/dev/null
+      resetprop -d ro.config.camera_record_stop 2>/dev/null
+    fi
   fi
-  resetprop ro.config.low_battery_sound "${base}/ui/LowBattery.ogg"
-  resetprop ro.config.charging_started_sound "${base}/ui/ChargingStarted.ogg"
-  resetprop ro.config.charging_stopped_sound "${base}/ui/ChargingStopped.ogg"
-  resetprop ro.config.wireless_charging_started_sound "${base}/ui/ChargingStarted.ogg"
-  resetprop ro.config.trusted_sound "${base}/ui/Trusted.ogg"
-  resetprop ro.config.nfc_transfer_complete_sound "${base}/ui/NFCTransferComplete.ogg"
-  resetprop ro.config.nfc_transfer_initiated_sound "${base}/ui/NFCTransferInitiated.ogg"
-  resetprop ro.config.nfc_success_sound "${base}/ui/NFCSuccess.ogg"
-  resetprop ro.config.nfc_failure_sound "${base}/ui/NFCFailure.ogg"
-  resetprop ro.config.nfc_initiated_sound "${base}/ui/NFCInitiated.ogg"
+
+  # Battery & Charging
+  if [ "$CONFIG_SOUNDS_CHARGING" = "1" ]; then
+    local charge_p=$(resolve_audio_file "ui/ChargingStarted.ogg" "ui/charging_started.ogg" "ui/sec_charger_connection.ogg")
+    local low_p=$(resolve_audio_file "ui/LowBattery.ogg" "ui/low_battery.ogg" "ui/sec_low_battery.ogg")
+    if [ -n "$charge_p" ]; then
+      resetprop ro.config.charging_started_sound "$charge_p" 2>/dev/null
+      resetprop ro.config.wireless_charging_started_sound "$charge_p" 2>/dev/null
+    fi
+    [ -n "$low_p" ] && resetprop ro.config.low_battery_sound "$low_p" 2>/dev/null
+  else
+    local rom_charge_p=$(resolve_audio_file "ui/ChargingStarted.ogg" "ui/charging_started.ogg" "ui/sec_charger_connection.ogg")
+    local rom_low_p=$(resolve_audio_file "ui/LowBattery.ogg" "ui/low_battery.ogg" "ui/sec_low_battery.ogg")
+    if [ -n "$rom_charge_p" ]; then
+      resetprop ro.config.charging_started_sound "$rom_charge_p" 2>/dev/null
+      resetprop ro.config.wireless_charging_started_sound "$rom_charge_p" 2>/dev/null
+    else
+      resetprop -d ro.config.charging_started_sound 2>/dev/null
+      resetprop -d ro.config.wireless_charging_started_sound 2>/dev/null
+    fi
+    if [ -n "$rom_low_p" ]; then
+      resetprop ro.config.low_battery_sound "$rom_low_p" 2>/dev/null
+    else
+      resetprop -d ro.config.low_battery_sound 2>/dev/null
+    fi
+  fi
 }
 
 if [ -n "$AUDIO_BASE" ]; then
@@ -368,32 +379,124 @@ fi
 log "INFO: Sound properties set."
 
 # ─── Wait for boot before SettingsProvider and app-level tasks ──────
-while [ "$(getprop sys.boot_completed)" != "1" ]; do
+# Safety timeout: max 120s for boot_completed, max 60s for storage
+boot_wait=0
+while [ "$(getprop sys.boot_completed 2>/dev/null)" != "1" ] && [ "$boot_wait" -lt 120 ]; do
   sleep 2
+  boot_wait=$((boot_wait + 2))
 done
-while [ ! -d /sdcard ]; do
+
+sd_wait=0
+while [ ! -d /sdcard ] && [ ! -d /storage/emulated/0 ] && [ "$sd_wait" -lt 60 ]; do
   sleep 2
+  sd_wait=$((sd_wait + 2))
 done
 log "INFO: Boot completed, executing post-boot configuration."
 
-# ─── Re-apply Sound Properties & SettingsProvider injection ─────────
-if [ -n "$AUDIO_BASE" ]; then
-  set_sound_props_for_base "$AUDIO_BASE"
-
-  LOCK_FILE="Lock.ogg"
-  [ ! -f "${AUDIO_BASE}/ui/Lock.ogg" ] && [ -f "${AUDIO_BASE}/ui/lock.ogg" ] && LOCK_FILE="lock.ogg"
-  UNLOCK_FILE="Unlock.ogg"
-  [ ! -f "${AUDIO_BASE}/ui/Unlock.ogg" ] && [ -f "${AUDIO_BASE}/ui/unlock.ogg" ] && UNLOCK_FILE="unlock.ogg"
-
-  settings put global lock_sound "${AUDIO_BASE}/ui/${LOCK_FILE}" 2>/dev/null
-  settings put global unlock_sound "${AUDIO_BASE}/ui/${UNLOCK_FILE}" 2>/dev/null
-  settings put global trusted_sound "${AUDIO_BASE}/ui/Trusted.ogg" 2>/dev/null
-  settings put global low_battery_sound "${AUDIO_BASE}/ui/LowBattery.ogg" 2>/dev/null
-  settings put system lock_sound "${AUDIO_BASE}/ui/${LOCK_FILE}" 2>/dev/null
-  settings put system unlock_sound "${AUDIO_BASE}/ui/${UNLOCK_FILE}" 2>/dev/null
-
-  log "INFO: SettingsProvider updated with lock/unlock sound paths."
+# ─── Synchronize Audio & Emoji Overlay Files ────────────────────────
+# This is the CORRECT place to call apply_config.sh because service.sh
+# runs AFTER OverlayFS Enhanced has mounted the module overlay. File
+# modifications here properly go through the overlay's upperdir layer.
+if [ -f "$MODDIR/apply_config.sh" ]; then
+  log "INFO: Executing apply_config.sh to enforce user sound/emoji selections..."
+  SKIP_SYSTEMUI_RESTART=1 sh "$MODDIR/apply_config.sh" >> "$MODDIR/config_manager.log" 2>&1
+  log "INFO: apply_config.sh finished with exit code: $?"
 fi
+
+# On Magisk (which does not execute boot-completed.sh natively), trigger it in background
+if [ "$IS_MAGISK" = true ] && [ -f "$MODDIR/boot-completed.sh" ]; then
+  sh "$MODDIR/boot-completed.sh" >/dev/null 2>&1 &
+fi
+
+# ─── Re-apply Sound Properties & SettingsProvider injection ─────────
+set_sound_props_for_base "$AUDIO_BASE"
+
+# SettingsProvider configuration
+if [ "$CONFIG_SOUNDS_LOCK_UNLOCK" = "1" ]; then
+  lock_p=$(resolve_audio_file "ui/Lock.ogg" "ui/lock.ogg" "ui/MiLock.ogg")
+  unlock_p=$(resolve_audio_file "ui/Unlock.ogg" "ui/unlock.ogg" "ui/MiUnlock.ogg")
+  trust_p=$(resolve_audio_file "ui/Trusted.ogg" "ui/trusted.ogg")
+  settings put system lockscreen_sounds_enabled 1 2>/dev/null
+  [ -n "$lock_p" ] && settings put global lock_sound "$lock_p" 2>/dev/null && settings put system lock_sound "$lock_p" 2>/dev/null
+  [ -n "$unlock_p" ] && settings put global unlock_sound "$unlock_p" 2>/dev/null && settings put system unlock_sound "$unlock_p" 2>/dev/null
+  [ -n "$trust_p" ] && settings put global trusted_sound "$trust_p" 2>/dev/null
+else
+  rom_lock_p=$(resolve_audio_file "ui/Lock.ogg" "ui/lock.ogg" "ui/MiLock.ogg")
+  rom_unlock_p=$(resolve_audio_file "ui/Unlock.ogg" "ui/unlock.ogg" "ui/MiUnlock.ogg")
+  if [ -n "$rom_lock_p" ]; then
+    settings put global lock_sound "$rom_lock_p" 2>/dev/null
+    settings put system lock_sound "$rom_lock_p" 2>/dev/null
+  else
+    settings delete global lock_sound 2>/dev/null
+    settings delete system lock_sound 2>/dev/null
+  fi
+  if [ -n "$rom_unlock_p" ]; then
+    settings put global unlock_sound "$rom_unlock_p" 2>/dev/null
+    settings put system unlock_sound "$rom_unlock_p" 2>/dev/null
+  else
+    settings delete global unlock_sound 2>/dev/null
+    settings delete system unlock_sound 2>/dev/null
+  fi
+  settings delete global trusted_sound 2>/dev/null
+fi
+
+if [ "$CONFIG_SOUNDS_CHARGING" = "1" ]; then
+  settings put global charging_sounds_enabled 1 2>/dev/null
+  charge_p=$(resolve_audio_file "ui/ChargingStarted.ogg" "ui/charging_started.ogg" "ui/sec_charger_connection.ogg")
+  low_p=$(resolve_audio_file "ui/LowBattery.ogg" "ui/low_battery.ogg" "ui/sec_low_battery.ogg")
+  if [ -n "$charge_p" ]; then
+    settings put global charging_started_sound "$charge_p" 2>/dev/null
+    settings put global wireless_charging_started_sound "$charge_p" 2>/dev/null
+  fi
+  [ -n "$low_p" ] && settings put global low_battery_sound "$low_p" 2>/dev/null
+else
+  rom_charge_p=$(resolve_audio_file "ui/ChargingStarted.ogg" "ui/charging_started.ogg" "ui/sec_charger_connection.ogg")
+  rom_low_p=$(resolve_audio_file "ui/LowBattery.ogg" "ui/low_battery.ogg" "ui/sec_low_battery.ogg")
+  if [ -n "$rom_charge_p" ]; then
+    settings put global charging_started_sound "$rom_charge_p" 2>/dev/null
+    settings put global wireless_charging_started_sound "$rom_charge_p" 2>/dev/null
+  else
+    settings delete global charging_started_sound 2>/dev/null
+    settings delete global wireless_charging_started_sound 2>/dev/null
+  fi
+  if [ -n "$rom_low_p" ]; then
+    settings put global low_battery_sound "$rom_low_p" 2>/dev/null
+  else
+    settings delete global low_battery_sound 2>/dev/null
+  fi
+fi
+
+if [ "$CONFIG_SOUNDS_TOUCH" = "1" ]; then
+  dock_file=$(resolve_audio_file "ui/Dock.ogg" "ui/dock.ogg")
+  undock_file=$(resolve_audio_file "ui/Undock.ogg" "ui/undock.ogg")
+  if [ -n "$dock_file" ]; then
+    settings put global desk_dock_sound "$dock_file" 2>/dev/null
+    settings put global car_dock_sound "$dock_file" 2>/dev/null
+  fi
+  if [ -n "$undock_file" ]; then
+    settings put global desk_undock_sound "$undock_file" 2>/dev/null
+    settings put global car_undock_sound "$undock_file" 2>/dev/null
+  fi
+else
+  rom_dock_file=$(resolve_audio_file "ui/Dock.ogg" "ui/dock.ogg")
+  rom_undock_file=$(resolve_audio_file "ui/Undock.ogg" "ui/undock.ogg")
+  if [ -n "$rom_dock_file" ]; then
+    settings put global desk_dock_sound "$rom_dock_file" 2>/dev/null
+    settings put global car_dock_sound "$rom_dock_file" 2>/dev/null
+  else
+    settings delete global desk_dock_sound 2>/dev/null
+    settings delete global car_dock_sound 2>/dev/null
+  fi
+  if [ -n "$rom_undock_file" ]; then
+    settings put global desk_undock_sound "$rom_undock_file" 2>/dev/null
+    settings put global car_undock_sound "$rom_undock_file" 2>/dev/null
+  else
+    settings delete global desk_undock_sound 2>/dev/null
+    settings delete global car_undock_sound 2>/dev/null
+  fi
+fi
+
+log "INFO: SettingsProvider updated with configured sound paths."
 
 
 # ─── Diagnostic: Full device report for issue troubleshooting ─────────
@@ -475,7 +578,7 @@ for xml_file in \
     xml_size=$(wc -c < "$xml_file" 2>/dev/null | tr -d ' ')
     log "DIAG: EXISTS: $xml_file ($xml_size bytes)"
     # Extract emoji-related lines (case insensitive)
-    grep -in "emoji\|MiuiColor\|und-Zsye\|Zsye\|NotoColor" "$xml_file" 2>/dev/null | head -10 | while read -r match; do
+    grep -inE "emoji|MiuiColor|und-Zsye|Zsye|NotoColor" "$xml_file" 2>/dev/null | head -10 | while read -r match; do
       log "DIAG:   → $match"
     done
   else
@@ -584,13 +687,13 @@ done
 if [ -n "$miui_ver" ] || [ -n "$hyperos_ver" ]; then
   mifont_active="NOT FOUND (⚠ emojis may not work on HyperOS without DisableMiFontOverlay)"
   if [ -d "/data/adb/modules/DisableMiFontOverlay" ] && [ ! -f "/data/adb/modules/DisableMiFontOverlay/disable" ]; then
-    mifont_active="DISABLED (DisableMiFontOverlay installed)"
+    mifont_active="COMPANION FOUND (runtime Zygisk status not verified)"
   else
     for mfd in /data/adb/modules/*/; do
       if [ -f "${mfd}module.prop" ] && [ ! -f "${mfd}disable" ]; then
         if grep -qi "MiFontOverlay" "${mfd}module.prop" 2>/dev/null; then
           mf_name=$(grep "^name=" "${mfd}module.prop" 2>/dev/null | cut -d= -f2)
-          mifont_active="DISABLED ($mf_name)"
+          mifont_active="COMPANION FOUND: $mf_name (runtime Zygisk status not verified)"
           break
         fi
       fi
@@ -604,7 +707,7 @@ fi
 # fonts_customization.xml status
 for fcxml in /product/etc/fonts_customization.xml /system/product/etc/fonts_customization.xml; do
   if [ -f "$fcxml" ]; then
-    fcxml_has_miui=$(grep -c "MiuiColorEmoji\|MiuiEmoji" "$fcxml" 2>/dev/null || echo "0")
+    fcxml_has_miui=$(grep -cE "MiuiColorEmoji|MiuiEmoji" "$fcxml" 2>/dev/null || echo "0")
     if [ "$fcxml_has_miui" -gt 0 ]; then
       log "DIAG: ⚠️ $fcxml still references MIUI emoji ($fcxml_has_miui refs) — overlay may not be active"
     else
@@ -711,18 +814,20 @@ replace_meta_emoji_universal() {
         rm -f "$target" 2>/dev/null
       fi
 
-      # Substitui com EMOJI iOS mantendo permissões legítimas do app
+      # Substitui com EMOJI iOS e protege com chattr +i (APENAS no arquivo, nunca no diretório)
+      # Sem chattr +i, o Messenger consegue fazer unlink+rename porque é dono de app_ras_blobs/.
       if [ ! -e "$target" ]; then
         if [ -f "/system/fonts/NotoColorEmoji.ttf" ]; then
           cp -f "/system/fonts/NotoColorEmoji.ttf" "$target" 2>/dev/null
         elif [ -f "$MODDIR/system/fonts/NotoColorEmoji.ttf" ]; then
           cp -f "$MODDIR/system/fonts/NotoColorEmoji.ttf" "$target" 2>/dev/null
         fi
-        local owner=$(stat -c '%u:%g' "$ras_dir" 2>/dev/null)
-        [ -n "$owner" ] && chown "$owner" "$target" 2>/dev/null
-        chmod 644 "$target" 2>/dev/null
-        
-        log "INFO: [UNIVERSAL] iOS Emoji aplicado em: $pkg_name"
+        chown 0:0 "$target" 2>/dev/null
+        chmod 444 "$target" 2>/dev/null
+        restorecon "$target" 2>/dev/null
+        chattr +i "$target" 2>/dev/null
+
+        log "INFO: [UNIVERSAL] iOS Emoji applied & locked to: $pkg_name"
         count=$((count + 1))
       fi
     done
@@ -743,9 +848,12 @@ replace_meta_emoji_universal() {
         fi
         local owner=$(stat -c '%u:%g' "$userpath/$pkg" 2>/dev/null)
         [ -n "$owner" ] && chown -R "$owner" "$userpath/$pkg/app_ras_blobs" 2>/dev/null
-        chmod 644 "$target" 2>/dev/null
-        
-        log "INFO: [PROACTIVE] iOS Emoji aplicado em: $pkg"
+        chown 0:0 "$target" 2>/dev/null
+        chmod 444 "$target" 2>/dev/null
+        restorecon "$target" 2>/dev/null
+        chattr +i "$target" 2>/dev/null
+
+        log "INFO: [PROACTIVE] iOS Emoji applied & locked to: $pkg"
         count=$((count + 1))
       fi
     done
@@ -754,43 +862,47 @@ replace_meta_emoji_universal() {
   log "INFO: Universal scan complete. Processed $count app(s)."
 }
 
-replace_meta_emoji_universal
+if [ "$CONFIG_VISUAL_EMOJIS" = "1" ]; then
+  replace_meta_emoji_universal
 
-# ─── Universal: Clean and block Messenger font caches ─────────────────
-log "INFO: Cleaning Messenger-style font caches (universal)..."
-for userpath in /data/data /data/user/*; do
-  [ ! -d "$userpath" ] && continue
-  for fonts_dir in "$userpath"/*/files/fonts; do
-    [ ! -d "$fonts_dir" ] && continue
-    pkg_dir="${fonts_dir%/files/fonts}"
-    pkg_name="${pkg_dir##*/}"
-    # Only target Facebook/Messenger apps (NOT Instagram — its story reply
-    # emoji picker needs files/fonts/ resources or the keyboard crashes).
-    case "$pkg_name" in
-      com.facebook.*)
-        rm -rf "$fonts_dir"/* 2>/dev/null
-        log "INFO: Cleaned font cache: $pkg_name"
-        ;;
-    esac
+  # ─── Universal: Clean and block Messenger font caches ─────────────────
+  log "INFO: Cleaning Messenger-style font caches (universal)..."
+  for userpath in /data/data /data/user/*; do
+    [ ! -d "$userpath" ] && continue
+    for fonts_dir in "$userpath"/*/files/fonts; do
+      [ ! -d "$fonts_dir" ] && continue
+      pkg_dir="${fonts_dir%/files/fonts}"
+      pkg_name="${pkg_dir##*/}"
+      # Only target Facebook/Messenger apps (NOT Instagram — its story reply
+      # emoji picker needs files/fonts/ resources or the keyboard crashes).
+      case "$pkg_name" in
+        com.facebook.*)
+          rm -rf "$fonts_dir"/* 2>/dev/null
+          log "INFO: Cleaned font cache: $pkg_name"
+          ;;
+      esac
+    done
   done
-done
 
-# ─── Universal: Force-stop all detected Meta apps ────────────────────
-log "INFO: Force-stopping Meta-based apps..."
-for userpath in /data/data /data/user/0; do
-  [ ! -d "$userpath" ] && continue
-  for ras_dir in "$userpath"/*/app_ras_blobs; do
-    [ ! -d "$ras_dir" ] && continue
-    pkg_dir="${ras_dir%/app_ras_blobs}"
-    pkg_name="${pkg_dir##*/}"
-    case "$pkg_name" in
-      com.instagram.*|com.instapro.*|com.aeroinsta.*|com.gbinsta.*) continue ;;
-    esac
-    am force-stop "$pkg_name" 2>/dev/null
-    log "INFO: Force-stopped: $pkg_name"
+  # ─── Universal: Force-stop all detected Meta apps ────────────────────
+  log "INFO: Force-stopping Meta-based apps..."
+  for userpath in /data/data /data/user/0; do
+    [ ! -d "$userpath" ] && continue
+    for ras_dir in "$userpath"/*/app_ras_blobs; do
+      [ ! -d "$ras_dir" ] && continue
+      pkg_dir="${ras_dir%/app_ras_blobs}"
+      pkg_name="${pkg_dir##*/}"
+      case "$pkg_name" in
+        com.instagram.*|com.instapro.*|com.aeroinsta.*|com.gbinsta.*) continue ;;
+      esac
+      am force-stop "$pkg_name" 2>/dev/null
+      log "INFO: Force-stopped: $pkg_name"
+    done
   done
-done
-sleep 2
+  sleep 2
+else
+  log "INFO: Emojis disabled in config — skipping Meta emoji replacement"
+fi
 
 # ─── Configure GMS Font Services ──────────────────────────────────
 # Disable FontsProvider and UpdateSchedulerService so Google Play Services
@@ -807,7 +919,18 @@ configure_gms_fonts() {
   log "INFO: GMS FontsProvider and UpdateSchedulerService disabled."
 }
 
-configure_gms_fonts
+if [ "$CONFIG_VISUAL_EMOJIS" = "1" ]; then
+  configure_gms_fonts
+else
+  log "INFO: Emojis disabled in config — re-enabling GMS font services"
+  pm enable "$GMS_FONT_PROVIDER" >/dev/null 2>&1
+  pm enable "$GMS_FONT_UPDATER" >/dev/null 2>&1
+  for userpath in /data/user/*; do
+    USERID=${userpath##*/}
+    pm enable --user "$USERID" "$GMS_FONT_PROVIDER" >/dev/null 2>&1
+    pm enable --user "$USERID" "$GMS_FONT_UPDATER" >/dev/null 2>&1
+  done
+fi
 
 # ─── Clear Gboard Caches on Boot ────────────────────────────────────
 # Clears Gboard's emoji layout cache, emoji superpacks, expression cache, and
@@ -816,7 +939,7 @@ configure_gms_fonts
 # and delight5 language models so Faster Voice Typing works continuously.
 clear_gboard_cache() {
   log "INFO: Cleaning Gboard emoji caches..."
-  for gboard_dir in /data/data/com.google.android.inputmethod.latin /data/user/*/com.google.android.inputmethod.latin; do
+  for gboard_dir in /data/data/com.google.android.inputmethod.latin /data/user/*/com.google.android.inputmethod.latin /data/user_de/*/com.google.android.inputmethod.latin; do
     if [ -d "$gboard_dir" ]; then
       rm -rf "$gboard_dir/cache"/* 2>/dev/null
       rm -rf "$gboard_dir/code_cache"/* 2>/dev/null
@@ -841,7 +964,7 @@ clear_gboard_cache() {
   log "INFO: Gboard force-stopped to reload font and emoji layout."
 }
 
-clear_gboard_cache
+[ "$CONFIG_VISUAL_EMOJIS" = "1" ] && clear_gboard_cache
 
 # ─── Clear Google Messages & Xiaomi Theme Emoji Caches on Boot ────────
 clean_system_emoji_caches() {
@@ -865,7 +988,7 @@ clean_system_emoji_caches() {
   done
 }
 
-clean_system_emoji_caches
+[ "$CONFIG_VISUAL_EMOJIS" = "1" ] && clean_system_emoji_caches
 
 # ─── Extended HyperOS/MIUI Font Cache Cleanup (Boot-time) ────────────
 # Runs on Xiaomi devices only. Extends the standard cleanup above with
@@ -918,7 +1041,7 @@ clean_hyperos_extended_caches() {
   log "INFO: HyperOS extended cleanup complete."
 }
 
-clean_hyperos_extended_caches
+[ "$CONFIG_VISUAL_EMOJIS" = "1" ] && clean_hyperos_extended_caches
 
 # ─── Global Emoji Font Replacement (ALL environments) ────────────────
 # Runs on ALL root managers: Magisk, KernelSU, KernelSU Next, and APatch.
@@ -969,7 +1092,7 @@ replace_global_emoji() {
   log "INFO: Global emoji replacement complete. Replaced $replaced font(s)."
 }
 
-replace_global_emoji
+[ "$CONFIG_VISUAL_EMOJIS" = "1" ] && replace_global_emoji
 
 # ─── Universal: Media Scanner ─────────────────────────────────────
 # Áudios montados nas partições de sistema (/system, /product, /vendor) são
@@ -1027,7 +1150,7 @@ clean_emojicompat_caches() {
   log "INFO: EmojiCompat cleanup complete. Cleaned $cleaned app(s)."
 }
 
-clean_emojicompat_caches
+[ "$CONFIG_VISUAL_EMOJIS" = "1" ] && clean_emojicompat_caches
 
 # ─── Universal Emoji Watcher Daemon ───────────────────────────────────
 # Monitors apps with app_ras_blobs/ for emoji font changes without draining battery.
@@ -1037,12 +1160,20 @@ WATCHER_PIDFILE="$MODDIR/watcher.pid"
 start_emoji_watcher() {
   log "INFO: Starting Universal Emoji Watcher Daemon..."
 
-  # Kill any existing watcher from a previous boot
+  # Kill any existing watcher from a previous boot (with safety cmdline check)
   if [ -f "$WATCHER_PIDFILE" ]; then
     old_pid=$(cat "$WATCHER_PIDFILE" 2>/dev/null)
     if [ -n "$old_pid" ] && kill -0 "$old_pid" 2>/dev/null; then
-      kill "$old_pid" 2>/dev/null
-      log "INFO: Killed old watcher daemon (PID $old_pid)"
+      old_cmd=$(cat "/proc/$old_pid/cmdline" 2>/dev/null | tr '\0' ' ')
+      case "$old_cmd" in
+        *service.sh*|*watcher*|*Sound_And_Emoji*)
+          kill "$old_pid" 2>/dev/null
+          log "INFO: Killed old watcher daemon (PID $old_pid)"
+          ;;
+        *)
+          log "INFO: Stale PID $old_pid not matched to watcher; removing pidfile."
+          ;;
+      esac
     fi
     rm -f "$WATCHER_PIDFILE"
   fi
@@ -1088,15 +1219,29 @@ start_emoji_watcher() {
           
           if [ -f "$target" ]; then
             CUR_SIZE=$(wc -c < "$target" 2>/dev/null | tr -d ' ')
+            [ -z "$CUR_SIZE" ] && CUR_SIZE=$(stat -c '%s' "$target" 2>/dev/null | tr -d ' ')
             if [ -n "$IOS_SIZE" ] && [ "$CUR_SIZE" != "$IOS_SIZE" ]; then
               log "WATCHER: Font replacement detected in $pkg_name. Reapplying iOS Emoji..."
               chattr -i "$target" 2>/dev/null
               rm -f "$target" 2>/dev/null
               cp -f "$IOS_EMOJI_PATH" "$target" 2>/dev/null
-              local owner=$(stat -c '%u:%g' "$ras_dir" 2>/dev/null)
-              [ -n "$owner" ] && chown "$owner" "$target" 2>/dev/null
-              chmod 644 "$target" 2>/dev/null
+              chown 0:0 "$target" 2>/dev/null
+              chmod 444 "$target" 2>/dev/null
+              restorecon "$target" 2>/dev/null
+              chattr +i "$target" 2>/dev/null
             fi
+          fi
+
+          # Also clean any repopulated Messenger/Facebook files/fonts caches
+          if [ -d "$pkg_dir/files/fonts" ]; then
+            case "$pkg_name" in
+              com.facebook.*)
+                if [ -n "$(ls -A "$pkg_dir/files/fonts" 2>/dev/null)" ]; then
+                  rm -rf "$pkg_dir/files/fonts"/* 2>/dev/null
+                  log "WATCHER: Cleaned repopulated font cache in $pkg_name"
+                fi
+                ;;
+            esac
           fi
         done
       done
@@ -1159,14 +1304,23 @@ start_emoji_watcher() {
         log "WATCHER: Re-applied iOS emoji to $g_replaced global app font(s)."
       fi
 
-      sleep 180
+      sleep 45
     done
   ) &
   echo $! > "$WATCHER_PIDFILE"
   log "INFO: Watcher daemon started (PID $(cat "$WATCHER_PIDFILE"))"
 }
 
-start_emoji_watcher
+if [ "$CONFIG_VISUAL_EMOJIS" = "1" ]; then
+  start_emoji_watcher
+else
+  # Kill watcher if running
+  if [ -f "$WATCHER_PIDFILE" ]; then
+    old_pid=$(cat "$WATCHER_PIDFILE" 2>/dev/null)
+    [ -n "$old_pid" ] && kill "$old_pid" 2>/dev/null
+    rm -f "$WATCHER_PIDFILE"
+  fi
+fi
 
 # ─── Diagnostic Bundle Generator ──────────────────────────────────────
 generate_diagnostic_report() {
@@ -1286,7 +1440,7 @@ generate_diagnostic_report() {
     for x in /system/etc/fonts.xml /system/etc/font_fallback.xml /product/etc/fonts_customization.xml /system_ext/etc/fonts_customization.xml; do
       if [ -f "$x" ]; then
         echo "FILE: $x ($(wc -c < "$x" 2>/dev/null | tr -d ' ') bytes)"
-        grep -in "emoji\|MiuiColor\|und-Zsye\|Zsye\|NotoColor" "$x" 2>/dev/null | head -15 | while read -r mline; do
+        grep -inE "emoji|MiuiColor|und-Zsye|Zsye|NotoColor" "$x" 2>/dev/null | head -15 | while read -r mline; do
           echo "   $mline"
         done
       fi
@@ -1357,10 +1511,17 @@ generate_diagnostic_report() {
     fi
     echo ""
     echo "─── [11. STAGE LOG: SERVICE RUNTIME (service.log - tail 120)] ─────────────"
-    if [ -f "$LOGFILE" ]; then
-      tail -n 120 "$LOGFILE" 2>/dev/null
+    if [ -f "$MODDIR/service.log" ]; then
+      tail -n 120 "$MODDIR/service.log" 2>/dev/null
     else
       echo "service.log not found."
+    fi
+    echo ""
+    echo "─── [12. UNIFIED MODULE TIMELINE (module.log - tail 150)] ──────────────────"
+    if [ -f "$MODDIR/module.log" ]; then
+      tail -n 150 "$MODDIR/module.log" 2>/dev/null
+    else
+      echo "module.log not found."
     fi
     echo ""
     echo "================================================================================"
@@ -1372,17 +1533,17 @@ generate_diagnostic_report() {
   local exported=false
   if [ -d "/sdcard/Download" ]; then
     cp -f "$report_file" "$sd_report" 2>/dev/null && chmod 644 "$sd_report" 2>/dev/null
-    log "INFO: Exported diagnostic bundle to: $sd_report"
+    log_info "Exported diagnostic bundle to: $sd_report"
     exported=true
   fi
   if [ -d "/sdcard" ]; then
     cp -f "$report_file" "$sd_fallback" 2>/dev/null && chmod 644 "$sd_fallback" 2>/dev/null
-    [ "$exported" = false ] && log "INFO: Exported diagnostic bundle to: $sd_fallback"
+    [ "$exported" = false ] && log_info "Exported diagnostic bundle to: $sd_fallback"
   fi
-  log "INFO: Diagnostic Bundle generated successfully at $report_file"
+  log_success "Diagnostic Bundle generated successfully at $report_file"
 }
 
 generate_diagnostic_report
 
-log "INFO: Service completed."
-log "================================================"
+log_success "Service completed successfully."
+mod_log_end "SERVICE RUNTIME"

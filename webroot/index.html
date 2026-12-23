@@ -1,5 +1,466 @@
-<html>
-    <head>
-        <meta http-equiv="refresh" content="0.001;URL=https://github.com/antoniomalheirs/Sound_And_Emoji_IOS">
-    </head>
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>Sound & Emoji iOS — Configuração</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- Floating Toast Notification -->
+  <div id="toast" class="toast">
+    <span id="toast-icon">✓</span>
+    <span id="toast-message">Configurações salvas</span>
+  </div>
+
+  <div class="container">
+    <!-- Header -->
+    <header class="header">
+      <div class="header-top">
+        <span class="brand-badge">
+          <span class="status-dot"></span>
+          <span id="env-badge">Conectando...</span>
+        </span>
+        <div class="header-top-right">
+          <!-- GitHub Star Button -->
+          <button type="button" class="star-btn" id="star-btn" title="Star no GitHub">
+            <svg class="star-icon" viewBox="0 0 24 24" width="13" height="13" fill="currentColor">
+              <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/>
+            </svg>
+            <span data-i18n="btn_star">Star</span>
+          </button>
+
+          <!-- Language Selector -->
+          <div class="lang-selector-wrap">
+            <button type="button" class="lang-btn" id="lang-btn" title="Mudar Idioma / Change Language">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" style="opacity: 0.85;">
+                <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/>
+              </svg>
+              <span id="current-lang-label">PT</span>
+              <span class="lang-arrow">▾</span>
+            </button>
+            <div class="lang-dropdown" id="lang-dropdown">
+              <button type="button" class="lang-opt active" data-lang="pt-BR">
+                <span class="lang-opt-flag">🇧🇷</span>
+                <span class="lang-opt-name">Português (BR)</span>
+              </button>
+              <button type="button" class="lang-opt" data-lang="en-US">
+                <span class="lang-opt-flag">🇺🇸</span>
+                <span class="lang-opt-name">English</span>
+              </button>
+              <button type="button" class="lang-opt" data-lang="es-ES">
+                <span class="lang-opt-flag">🇪🇸</span>
+                <span class="lang-opt-name">Español</span>
+              </button>
+              <button type="button" class="lang-opt" data-lang="zh-CN">
+                <span class="lang-opt-flag">🇨🇳</span>
+                <span class="lang-opt-name">简体中文</span>
+              </button>
+            </div>
+          </div>
+          <span class="brand-badge" style="color: var(--text-secondary);">v2.0.62</span>
+        </div>
+      </div>
+      <h1 class="title-large">Sound & Emoji iOS</h1>
+      <p class="subtitle" data-i18n="header_subtitle">Sons e visual iOS para o seu Android</p>
+
+      <div class="device-info-bar">
+        <span class="info-chip chip-device" id="device-model">Dispositivo</span>
+        <span class="info-chip" id="device-manuf">Fabricante</span>
+        <span class="info-chip chip-rom" id="rom-name">ROM</span>
+        <span class="info-chip chip-type" id="rom-type">Stock OEM</span>
+        <span class="info-chip" id="android-ver">Android 14</span>
+        <span class="info-chip" id="mount-strat">OverlayFS</span>
+      </div>
+    </header>
+
+    <!-- Main iOS Navigation Tabs -->
+    <nav class="main-segmented-nav" id="main-nav">
+      <button type="button" class="segment-tab active" data-pane="pane-sounds" id="nav-btn-sounds">
+        <span class="segment-icon">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
+        </span>
+        <span class="segment-label" data-i18n="tab_sounds">Sons</span>
+        <span class="segment-badge" id="badge-sounds">8/8</span>
+      </button>
+      <button type="button" class="segment-tab" data-pane="pane-visual" id="nav-btn-visual">
+        <span class="segment-icon">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 3c-4.97 0-9 4.03-9 9 0 2.12.74 4.07 1.97 5.61L4.35 19A8.966 8.966 0 0 0 12 21c4.97 0 9-4.03 9-9s-4.03-9-9-9zm-5.5 9c-.83 0-1.5-.67-1.5-1.5S5.67 9 6.5 9 8 9.67 8 10.5 7.33 12 6.5 12zm3-4C8.67 8 8 7.33 8 6.5S8.67 5 9.5 5s1.5.67 1.5 1.5S10.33 8 9.5 8zm5 0c-.83 0-1.5-.67-1.5-1.5S13.67 5 14.5 5s1.5.67 1.5 1.5S15.33 8 14.5 8zm3 4c-.83 0-1.5-.67-1.5-1.5S16.67 9 17.5 9s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg>
+        </span>
+        <span class="segment-label" data-i18n="tab_visual">Visual</span>
+        <span class="segment-badge" id="badge-visual">2/2</span>
+      </button>
+      <button type="button" class="segment-tab" data-pane="pane-maintenance" id="nav-btn-maintenance">
+        <span class="segment-icon">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M22.7 19l-9.1-9.1c.9-2.3.4-5-1.5-6.9-2-2-5-2.4-7.4-1.3L9 6 6 9 1.6 4.7C.4 7.1.9 10.1 2.9 12.1c1.9 1.9 4.6 2.4 6.9 1.5l9.1 9.1c.4.4 1 .4 1.4 0l2.3-2.3c.5-.4.5-1.1.1-1.4z"/></svg>
+        </span>
+        <span class="segment-label" data-i18n="tab_maintenance">Ações</span>
+      </button>
+      <button type="button" class="segment-tab" data-pane="pane-logs" id="nav-btn-logs">
+        <span class="segment-icon">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>
+        </span>
+        <span class="segment-label" data-i18n="tab_logs">Logs</span>
+      </button>
+    </nav>
+
+    <!-- TAB 1: SONS DO SISTEMA -->
+    <div class="main-tab-pane active" id="pane-sounds">
+      <!-- Quick Action Toolbar -->
+      <div class="quick-toolbar">
+        <button type="button" class="btn-tool" id="btn-enable-all">
+          <span>✓</span> <span data-i18n="btn_enable_all">Ativar Tudo</span>
+        </button>
+        <button type="button" class="btn-tool" id="btn-disable-all">
+          <span>✕</span> <span data-i18n="btn_disable_all">Desativar Tudo</span>
+        </button>
+        <button type="button" class="btn-tool" id="btn-reset">
+          <span>↺</span> <span data-i18n="btn_reset">Padrão</span>
+        </button>
+      </div>
+
+      <!-- Section 1: System Sounds -->
+      <div class="section-header">
+        <span data-i18n="sec_sounds">Sons do Sistema</span>
+        <span class="section-counter" id="sounds-counter">8/8 ATIVOS</span>
+      </div>
+      <div class="card-group" id="sounds-container">
+        <!-- Generated dynamically by app.js -->
+      </div>
+
+      <!-- Informational Note -->
+      <div class="notice-box" data-i18n="notice_sounds">
+        Reinicie o aparelho após salvar para aplicar as alterações.
+      </div>
+    </div>
+
+    <!-- TAB 2: VISUAL & TIPOGRAFIA -->
+    <div class="main-tab-pane" id="pane-visual">
+      <!-- Section 2: Visual Elements -->
+      <div class="section-header">
+        <span data-i18n="sec_visual">Visual & Emojis</span>
+        <span class="section-counter" id="visual-counter">2/2 ATIVOS</span>
+      </div>
+      <div class="card-group" id="visual-container">
+        <!-- Generated dynamically by app.js -->
+      </div>
+
+      <!-- Section 3: Playground de Emojis & Tipografia (Live Font Sandbox) -->
+      <div class="section-header">
+        <span data-i18n="sec_sandbox">Prévia ao Vivo</span>
+        <span class="section-counter" data-i18n="badge_live_sandbox">PREVIEW</span>
+      </div>
+      <div class="sandbox-card">
+        <div class="sandbox-tabs">
+          <button type="button" class="sandbox-tab active" id="tab-btn-emoji" data-target="pane-emoji" data-i18n="subtab_emojis">Emojis</button>
+          <button type="button" class="sandbox-tab" id="tab-btn-typo" data-target="pane-typo" data-i18n="subtab_typo">Tipografia</button>
+        </div>
+
+        <!-- Pane 1: Emoji Tester -->
+        <div class="sandbox-pane active" id="pane-emoji">
+          <div class="sandbox-header-row">
+            <span class="sandbox-subtitle" data-i18n="sandbox_emoji_subtitle">Prévia ao vivo</span>
+            <div class="sandbox-actions">
+              <button type="button" class="btn-mini" id="btn-copy-emojis" data-i18n="btn_copy">Copiar</button>
+              <button type="button" class="btn-mini" id="btn-clear-emojis" data-i18n="btn_clear">Limpar</button>
+            </div>
+          </div>
+          <div class="emoji-tester-box">
+            <textarea id="emoji-sandbox-input" class="emoji-sandbox-textarea" rows="2" placeholder="Digite ou toque nos emojis..." data-i18n-placeholder="emoji_placeholder"></textarea>
+          </div>
+          <div class="emoji-palette-title" data-i18n="palette_title">Exemplos rápidos:</div>
+          <div class="emoji-palette">
+            <div class="palette-group">
+              <div class="palette-group-name" data-i18n="cat_expressions">Expressões & Gestos</div>
+              <div class="palette-chips">
+                <button type="button" class="emoji-chip">🥹</button>
+                <button type="button" class="emoji-chip">🫠</button>
+                <button type="button" class="emoji-chip">🥰</button>
+                <button type="button" class="emoji-chip">🤩</button>
+                <button type="button" class="emoji-chip">🫡</button>
+                <button type="button" class="emoji-chip">🫣</button>
+                <button type="button" class="emoji-chip">🫶</button>
+                <button type="button" class="emoji-chip">🫰</button>
+                <button type="button" class="emoji-chip">🫨</button>
+                <button type="button" class="emoji-chip">🩷</button>
+                <button type="button" class="emoji-chip">🩵</button>
+                <button type="button" class="emoji-chip">🩶</button>
+              </div>
+            </div>
+            <div class="palette-group">
+              <div class="palette-group-name" data-i18n="cat_nature">Animais & Comida</div>
+              <div class="palette-chips">
+                <button type="button" class="emoji-chip">🪿</button>
+                <button type="button" class="emoji-chip">🪼</button>
+                <button type="button" class="emoji-chip">🪸</button>
+                <button type="button" class="emoji-chip">🦤</button>
+                <button type="button" class="emoji-chip">🦭</button>
+                <button type="button" class="emoji-chip">🪽</button>
+                <button type="button" class="emoji-chip">🫎</button>
+                <button type="button" class="emoji-chip">🐦‍⬛</button>
+                <button type="button" class="emoji-chip">🧋</button>
+                <button type="button" class="emoji-chip">🥑</button>
+                <button type="button" class="emoji-chip">🍣</button>
+                <button type="button" class="emoji-chip">🪄</button>
+              </div>
+            </div>
+            <div class="palette-group">
+              <div class="palette-group-name" data-i18n="cat_flags">Bandeiras</div>
+              <div class="palette-chips">
+                <button type="button" class="emoji-chip">🇧🇷</button>
+                <button type="button" class="emoji-chip">🇺🇸</button>
+                <button type="button" class="emoji-chip">🇯🇵</button>
+                <button type="button" class="emoji-chip">🇬🇧</button>
+                <button type="button" class="emoji-chip">🇩🇪</button>
+                <button type="button" class="emoji-chip">🇫🇷</button>
+                <button type="button" class="emoji-chip">🇮🇹</button>
+                <button type="button" class="emoji-chip">🇵🇹</button>
+                <button type="button" class="emoji-chip">🇪🇸</button>
+                <button type="button" class="emoji-chip">🇨🇦</button>
+                <button type="button" class="emoji-chip">🇦🇺</button>
+                <button type="button" class="emoji-chip">🏁</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Pane 2: SF Pro Typography Demo -->
+        <div class="sandbox-pane" id="pane-typo">
+          <div class="sandbox-header-row">
+            <span class="sandbox-subtitle" data-i18n="typo_subtitle">Pesos oficiais Apple</span>
+            <span class="weight-chip" id="weight-indicator">400 — Regular</span>
+          </div>
+
+          <div class="slider-container">
+            <div class="slider-label-row">
+              <span data-i18n="typo_weight_label">Espessura</span>
+              <span id="slider-weight-display" class="slider-val-tag">400</span>
+            </div>
+            <input type="range" id="font-weight-slider" class="apple-range" min="100" max="900" step="100" value="400">
+            <div class="slider-notches">
+              <span>100<br><small>Ultra</small></span>
+              <span>200<br><small>Thin</small></span>
+              <span>300<br><small>Light</small></span>
+              <span>400<br><small>Reg</small></span>
+              <span>500<br><small>Med</small></span>
+              <span>600<br><small>Semi</small></span>
+              <span>700<br><small>Bold</small></span>
+              <span>800<br><small>Heavy</small></span>
+              <span>900<br><small>Black</small></span>
+            </div>
+          </div>
+
+          <div class="size-pill-row">
+            <span class="size-row-label" data-i18n="typo_size_label">Tamanho:</span>
+            <button type="button" class="size-pill" data-size="14">14px</button>
+            <button type="button" class="size-pill active" data-size="18">18px</button>
+            <button type="button" class="size-pill" data-size="24">24px</button>
+            <button type="button" class="size-pill" data-size="32">32px</button>
+          </div>
+
+          <div class="typo-preview-box" id="typo-preview" contenteditable="true" spellcheck="false" data-i18n="typo_preview_text">
+            Um pequeno jabuti xereta viu dez cegonhas felizes. 0123456789
+          </div>
+          <div class="typo-hint" data-i18n="typo_hint">Toque para editar</div>
+        </div>
+      </div>
+
+      <!-- Informational Note -->
+      <div class="notice-box" data-i18n="notice_visual">
+        Se algum app exibir emojis antigos, limpe o cache na aba Ações.
+      </div>
+    </div>
+
+    <!-- TAB 3: AÇÕES & MANUTENÇÃO -->
+    <div class="main-tab-pane" id="pane-maintenance">
+      <div class="section-header">
+        <span data-i18n="sec_maintenance">Ações Rápidas</span>
+        <span class="section-counter" data-i18n="badge_root_utils">ROOT</span>
+      </div>
+      <div class="card-group">
+        <div class="item-row action-item-row" id="row-action-gboard">
+          <div class="icon-box icon-action-clean">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M19.36 2.72l1.92 1.92-3.11 3.11-1.92-1.92 3.11-3.11zm-4.32 4.32l1.92 1.92-9.74 9.74H4.3v-2.92l9.74-9.74zM3 21h18v2H3v-2z"/></svg>
+          </div>
+          <div class="item-meta">
+            <div class="item-title" data-i18n="action_gboard_title">Limpar Cache do Gboard</div>
+            <div class="item-desc" data-i18n="action_gboard_desc">Remove emojis antigos do teclado</div>
+          </div>
+          <button type="button" class="btn-action-trigger" id="btn-clean-gboard">
+            <span data-i18n="btn_execute">Limpar</span>
+          </button>
+        </div>
+
+        <div class="item-row action-item-row" id="row-action-media">
+          <div class="icon-box icon-action-media">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+          </div>
+          <div class="item-meta">
+            <div class="item-title" data-i18n="action_media_title">Reindexar Sons</div>
+            <div class="item-desc" data-i18n="action_media_desc">Atualiza a lista de áudio do sistema</div>
+          </div>
+          <button type="button" class="btn-action-trigger" id="btn-reindex-media">
+            <span data-i18n="btn_reindex">Reindexar</span>
+          </button>
+        </div>
+
+        <div class="item-row action-item-row" id="row-action-immutability">
+          <div class="icon-box icon-action-lock">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg>
+          </div>
+          <div class="item-meta">
+            <div class="item-title" data-i18n="action_lock_title">Trava de Fontes (+i)</div>
+            <div class="item-desc" id="immutability-desc" data-i18n="action_lock_desc">Impede o Google de sobrescrever fontes</div>
+          </div>
+          <button type="button" class="btn-action-trigger" id="btn-verify-immutability">
+            <span data-i18n="btn_verify">Verificar</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Component Status & Integrity -->
+      <div class="section-header">
+        <span data-i18n="sec_status">Status dos Serviços</span>
+        <span class="section-counter" data-i18n="badge_live_diag">DIAGNÓSTICO</span>
+      </div>
+      <div class="status-grid">
+        <div class="status-item">
+          <span class="status-name" data-i18n="stat_install">Instalação</span>
+          <span class="status-badge badge-success" id="stat-install">✓ OK</span>
+        </div>
+        <div class="status-item">
+          <span class="status-name" data-i18n="stat_premount">Pre-Mount</span>
+          <span class="status-badge badge-success" id="stat-postfs">✓ OK</span>
+        </div>
+        <div class="status-item">
+          <span class="status-name" data-i18n="stat_postmount">Post-Mount</span>
+          <span class="status-badge badge-success" id="stat-postmount">✓ OK</span>
+        </div>
+        <div class="status-item">
+          <span class="status-name" data-i18n="stat_service">Serviço</span>
+          <span class="status-badge badge-success" id="stat-service">✓ Ativo</span>
+        </div>
+        <div class="status-item">
+          <span class="status-name" data-i18n="stat_boot">Boot</span>
+          <span class="status-badge badge-success" id="stat-boot">✓ OK</span>
+        </div>
+        <div class="status-item">
+          <span class="status-name" data-i18n="stat_watcher">Watcher</span>
+          <span class="status-badge badge-info" id="stat-watcher">Ativo</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 4: CENTRAL DE LOGS & DIAGNÓSTICO -->
+    <div class="main-tab-pane" id="pane-logs">
+      <div class="section-header">
+        <span data-i18n="sec_logs">Logs do Módulo</span>
+        <span class="section-counter" data-i18n="badge_timeline">HISTÓRICO</span>
+      </div>
+
+      <!-- Filter Tabs -->
+      <div class="log-tabs">
+        <button type="button" class="log-tab active" data-stage="all" data-i18n="log_tab_all">Todos</button>
+        <button type="button" class="log-tab" data-stage="install" data-i18n="log_tab_install">Instalação</button>
+        <button type="button" class="log-tab" data-stage="post-fs" data-i18n="log_tab_postfs">Pre-Mount</button>
+        <button type="button" class="log-tab" data-stage="post-mount" data-i18n="log_tab_postmount">Post-Mount</button>
+        <button type="button" class="log-tab" data-stage="service" data-i18n="log_tab_service">Serviço</button>
+        <button type="button" class="log-tab" data-stage="boot" data-i18n="log_tab_boot">Boot</button>
+        <button type="button" class="log-tab" data-stage="config" data-i18n="log_tab_config">Config</button>
+      </div>
+
+      <!-- Live Search & Filter Bar -->
+      <div class="log-search-container">
+        <div class="log-search-input-wrap">
+          <span class="log-search-icon">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+          </span>
+          <input type="text" id="log-search-input" class="log-search-input" placeholder="Buscar nos logs..." autocomplete="off" spellcheck="false" data-i18n-placeholder="log_search_placeholder">
+          <button type="button" class="btn-clear-search" id="btn-clear-log-search" style="display: none;">✕</button>
+        </div>
+        <div class="log-search-stats" id="log-search-stats"></div>
+      </div>
+
+      <!-- Log Terminal Viewer -->
+      <div class="log-terminal" id="log-terminal-content">
+        <div class="terminal-placeholder" data-i18n="terminal_loading">Carregando logs...</div>
+      </div>
+
+      <!-- Terminal Actions -->
+      <div class="modal-actions-bar">
+        <div class="actions-left">
+          <button type="button" class="btn-action-tool" id="btn-refresh-logs">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+            <span data-i18n="btn_refresh_logs">Atualizar</span>
+          </button>
+          <button type="button" class="btn-action-tool" id="btn-copy-logs">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>
+            <span data-i18n="btn_copy_logs">Copiar</span>
+          </button>
+        </div>
+        <div class="actions-right">
+          <button type="button" class="btn-action-tool btn-action-github" id="btn-github-export">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/></svg>
+            <span data-i18n="btn_github_issue">GitHub Issue</span>
+          </button>
+          <button type="button" class="btn-action-tool btn-action-export" id="btn-export-logs">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+            <span data-i18n="btn_export_diag">Exportar</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom Floating Bar -->
+  <div class="bottom-bar">
+    <div class="bottom-content">
+      <button class="btn-primary" id="btn-save">
+        <span data-i18n="btn_save">Salvar</span>
+      </button>
+      <button class="btn-reboot" id="btn-reboot">
+        <span data-i18n="btn_reboot">Reiniciar</span>
+      </button>
+      <button type="button" class="btn-github" id="btn-github-repo" title="GitHub Repository">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+          <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/>
+        </svg>
+        <span>GitHub</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Reboot Confirmation Modal -->
+  <div id="reboot-modal" class="modal-backdrop">
+    <div class="modal-dialog">
+      <h3 class="modal-title" data-i18n="modal_reboot_title">Reiniciar Aparelho?</h3>
+      <p class="modal-desc" data-i18n="modal_reboot_desc">Reinicie o dispositivo para aplicar as alterações.</p>
+      <div class="modal-buttons">
+        <button class="modal-btn modal-btn-cancel" id="modal-cancel" data-i18n="modal_btn_cancel">Depois</button>
+        <button class="modal-btn modal-btn-confirm" id="modal-confirm" data-i18n="modal_btn_confirm">Reiniciar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- GitHub Star Modal -->
+  <div id="star-modal" class="modal-backdrop">
+    <div class="modal-dialog">
+      <div class="modal-icon-header">
+        <svg viewBox="0 0 24 24" width="40" height="40" fill="#ffd60a">
+          <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/>
+        </svg>
+      </div>
+      <h3 class="modal-title" data-i18n="star_modal_title">Apoie o Projeto!</h3>
+      <p class="modal-desc" data-i18n="star_modal_desc">Se você curtiu o Sound & Emoji iOS, deixe uma estrela no repositório do GitHub! Isso ajuda o projeto a crescer e receber novas atualizações.</p>
+      <div class="modal-buttons">
+        <button type="button" class="modal-btn modal-btn-cancel" id="star-modal-cancel" data-i18n="star_modal_cancel">Depois</button>
+        <button type="button" class="modal-btn modal-btn-star" id="star-modal-confirm" data-i18n="star_modal_btn">Dar Estrela no GitHub</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="i18n.js"></script>
+  <script src="app.js"></script>
+</body>
 </html>

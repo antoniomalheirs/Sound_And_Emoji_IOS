@@ -2,7 +2,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Version-2.0.22-blueviolet?style=for-the-badge" alt="Version"/>
-  <img src="https://img.shields.io/badge/Android-11%20~%2016-brightgreen?style=for-the-badge" alt="Android"/>
+  <img src="https://img.shields.io/badge/Android-11%20~%2017-brightgreen?style=for-the-badge" alt="Android"/>
   <img src="https://img.shields.io/badge/License-Open%20Source-blue?style=for-the-badge" alt="License"/>
 </p>
 
@@ -58,7 +58,7 @@ The module uses an intelligent multi-stage boot pipeline to ensure 100% persiste
 
 | Feature | Description |
 | :--- | :--- |
-| 🔊 **Complete iOS Sound Set** | 43 audio files covering UI, ringtones, notifications, alarms, camera, NFC, charging, and more |
+| 🔊 **Complete iOS Sound Set** | 34 audio files covering UI, ringtones, notifications, alarms, camera, charging, and more |
 | 😀 **iOS Emoji Replacement** | System-wide emoji override with latest iOS emoji font (~33MB high-res) |
 | 🚩 **Authentic Apple Flags** | 270 genuine iOS flag bitmaps replacing stock Google flags (territories, regional & special flags) |
 | 🎨 **UVS Format 14 CMAP** | Native OpenType Format 14 (371 UVS records) restoring default yellow skin tones and missing BMP emojis |
@@ -81,10 +81,10 @@ The module uses an intelligent multi-stage boot pipeline to ensure 100% persiste
 
 ## 📦 What's Included
 
-### 🔊 Sounds (37 base files + dynamic OEM aliases)
+### 🔊 Sounds (34 base files + dynamic OEM aliases)
 
 <details>
-<summary><b>UI Sounds (24 base files + aliases)</b></summary>
+<summary><b>UI Sounds (21 base files + aliases)</b></summary>
 
 | Sound | Base File | Common Dynamic Aliases & OEM Links |
 | :--- | :--- | :--- |
@@ -101,13 +101,7 @@ The module uses an intelligent multi-stage boot pipeline to ensure 100% persiste
 | Video Record Start | `VideoRecord.ogg` | `video_record.ogg` |
 | Video Record Stop | `VideoStop.ogg` | `video_stop.ogg` |
 | Charging Started | `ChargingStarted.ogg` | `WirelessChargingStarted.ogg` |
-| Charging Stopped | `ChargingStopped.ogg` | `charging_stopped.ogg` |
 | Low Battery | `LowBattery.ogg` | `low_battery.ogg` |
-| NFC Success | `NFCSuccess.ogg` | `nfc_success.ogg` |
-| NFC Failure | `NFCFailure.ogg` | `nfc_failure.ogg` |
-| NFC Transfer Complete | `NFCTransferComplete.ogg` | `nfc_transfer_complete.ogg` |
-| NFC Transfer Initiated | `NFCTransferInitiated.ogg` | `nfc_transfer_initiated.ogg` |
-| NFC Initiated | `NFCInitiated.ogg` | `nfc_initiated.ogg` |
 | Smart Lock (Trusted) | `Trusted.ogg` | `trusted.ogg` |
 | Volume Incremental | `VolumeIncremental.ogg` | `volume_incremental.ogg`, `Media_Volume.ogg` |
 | Effect Tick | `Effect_Tick.ogg` | `effect_tick.ogg`, `Dock.ogg`, `Undock.ogg` |
@@ -202,6 +196,9 @@ The module uses an intelligent multi-stage boot pipeline to ensure 100% persiste
 | Android 14 | API 34 | ✅ | resetprop fallback for `ro.config.*` |
 | Android 15 | API 35 | ✅ | resetprop fallback for `ro.config.*` |
 | Android 16 | API 36 | ✅ | resetprop fallback for `ro.config.*` |
+| Android 17 | API 37 | ✅* | Uses the existing API-independent path and root-manager integration |
+
+One UI 9 is identified through Samsung's One UI build property and Samsung system components; the existing Samsung audio paths and emoji font aliases are used. *Android 17 / One UI 9 support is implemented, but still needs confirmation on a physical Galaxy device running One UI 9.*
 
 ### Tested ROMs
 
@@ -416,7 +413,7 @@ Sound_And_Emoji_IOS/
 │   │   └── ... (+ italic variants)
 │   │
 │   └── product/media/audio/          # iOS sound files
-│       ├── ui/                        # 24 UI sounds (+ aliases)
+│       ├── ui/                        # 21 UI sounds (+ aliases)
 │       ├── notifications/             # 7 notification sounds
 │       ├── ringtones/                 # 3 ringtones
 │       └── alarms/                    # 3 alarm sounds
@@ -611,14 +608,13 @@ su -c sh /data/adb/modules/Sound_And_Emoji_IOS/dump_logs.sh
 
 HyperOS has a proprietary **MiFontOverlay** service that forces original fonts at the Zygote level, overriding any file replacements. To fix:
 
-1. **Install [DisableMiFontOverlay](https://github.com/YuKongA/DisableMiFontOverlay)** — a Zygisk module that disables Xiaomi's font override
+1. **Install [DisableMiFontOverlay](https://github.com/YuKongA/DisableMiFontOverlay)** — a separate Zygisk module that disables Xiaomi's font override. MetaOverlayFS alone does not disable MiFontOverlay.
 2. **Enable Zygisk** in your root manager (Magisk → Settings → Zygisk ON, or install ZygiskNext for KernelSU/APatch)
 3. Reboot the device
 4. If emojis still don't change, also clear Xiaomi Themes cache: **Settings → Apps → Themes → Clear Data**
-5. Run the diagnostic tool to check status: `su -c sh /data/adb/modules/Sound_And_Emoji_IOS/dump_logs.sh`
-6. Look for `MiFontOverlay` and `fonts_custom.xml` lines in the report
+5. Confirm that the root manager reports the Sound & Emoji module mounted, then check Gboard, Messages, and Google Voice after reboot.
 
-> **Note:** Sounds and SF Pro font work normally without DisableMiFontOverlay. Only emoji replacement requires it. On AOSP custom ROMs (such as crDroid, Axion OS, LineageOS) running on Xiaomi hardware, `MiFontOverlay` is not present and DisableMiFontOverlay is not required.
+> **Note:** The installer can detect the companion module's directory, but cannot prove that Zygisk loaded it or that the system font overlay mounted. Messenger may show the iOS font through its app-specific integration even when system-wide replacement is not active. On AOSP custom ROMs (such as crDroid, Axion OS, LineageOS) running on Xiaomi hardware, `MiFontOverlay` is not present and DisableMiFontOverlay is not required.
 
 </details>
 
@@ -685,6 +681,10 @@ See the full changelog at [`update_metada/CHANGELOG.md`](update_metada/CHANGELOG
 
 ### Latest: v2.0.22
 
+> Unreleased compatibility update for [Issue #13](https://github.com/antoniomalheirs/Sound_And_Emoji_IOS/issues/13): Android 17 (API 37) and One UI 9 are included in the compatibility documentation. Existing API-independent path selection and Samsung detection/mappings cover these versions; physical One UI 9 device validation is still pending.
+
+> Unreleased fix for Issue #10: the module no longer forces Android's `sound_effects_enabled` setting on during boot or configuration. It still maps dock/undock sound files and leaves the touch-sound preference under system and user control.
+
 - **4-Layer Deep ROM Identification Engine:** Upgraded custom ROM identification from single-property lookups to a deep 4-layer detection engine across `customize.sh`, `service.sh`, and `dump_logs.sh`:
   - **Layer 1 (Property Service):** Queries `ro.crdroid.*`, `ro.lineage.*`, `ro.axion.*`, `ro.evolution.*`, `ro.build.description`, `ro.build.flavor`, and `ro.modversion`.
   - **Layer 2 (Direct Filesystem `build.prop` Inspection):** Directly scans `/system/build.prop`, `/system_ext/build.prop`, `/product/build.prop`, and `/vendor/build.prop` on disk, bypassing any SELinux property context restrictions or unexported prop definitions.
@@ -733,7 +733,7 @@ See the full changelog at [`update_metada/CHANGELOG.md`](update_metada/CHANGELOG
 
 ### Previous: v2.0.15
 
-- **Fix for Xiaomi HyperOS Primary Emoji Font (`MiuiColorEmoji.ttf`) & Gboard Database Re-indexing (Issue #11):** Resolved issue where Xiaomi HyperOS devices continued displaying stock Android emojis across Gboard, Google Messages, Google Voice, and system UI while emojis only worked in Facebook Messenger.
+- **Xiaomi HyperOS Primary Emoji Font (`MiuiColorEmoji.ttf`) & Gboard Database Re-indexing (Issue #11):** Added OEM font aliases, `fonts_customization.xml` patching, and Gboard database refresh. These changes address file-level/font-cache causes; system-wide rendering still requires a working MetaOverlayFS mount and, on HyperOS, the separate `DisableMiFontOverlay` Zygisk companion. The report in Issue #11 does not confirm those runtime prerequisites, so this issue is not considered verified as resolved.
 - **Root Cause (HyperOS `fonts.xml` Priority):** In Xiaomi HyperOS, the system font configuration (`/system/etc/fonts.xml`) defines `MiuiColorEmoji.ttf` as the primary font in the `<family lang="und-Zsye">` fallback chain before `NotoColorEmoji.ttf`. Previous module builds only linked `MiuiEmoji.ttf`, leaving `MiuiColorEmoji.ttf` stock and unreplaced.
 - **Complete OEM Emoji Mapping:** Explicitly mapped both `MiuiColorEmoji.ttf` and `MiuiEmoji.ttf` in `customize.sh` and mirrored across all partition layers (`/system/fonts`, `/product/fonts`, `/system_ext/fonts`). Added complete fallback mappings for LG, OnePlus, Huawei, and HTC.
 - **Gboard Database Re-indexing:** In `post-fs-data.sh` and `service.sh`, added boot-time cleanup of Gboard's SQLite emoji database (`databases/bundled_emoji_provider*`), forcing Gboard to compile its emoji palette directly from the freshly mounted iOS font while strictly preserving Faster Voice Typing speech models (`superpacks/speech*`, `ondevice_recognizer*`).

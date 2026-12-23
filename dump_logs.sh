@@ -19,12 +19,18 @@ echo "[*] Collecting device configuration, partitions, overlays and stage logs..
 MOD_VER=$(grep '^version=' "$MODDIR/module.prop" 2>/dev/null | cut -d= -f2)
 MOD_VER_CODE=$(grep '^versionCode=' "$MODDIR/module.prop" 2>/dev/null | cut -d= -f2)
 ROOT_MGR="Unknown"
-if [ -d "/data/adb/ksu" ] || [ -f "/data/adb/ksud" ]; then
-  ROOT_MGR="KernelSU"
-elif [ -d "/data/adb/ap" ]; then
-  ROOT_MGR="APatch"
-elif [ -d "/data/adb/magisk" ]; then
-  ROOT_MGR="Magisk"
+if [ -f "$MODDIR/device_detect.sh" ]; then
+  eval "$(sh "$MODDIR/device_detect.sh" prop 2>/dev/null)"
+  [ -n "$DETECT_ROOT_MGR" ] && [ "$DETECT_ROOT_MGR" != "Unknown Root" ] && ROOT_MGR="$DETECT_ROOT_MGR"
+fi
+if [ "$ROOT_MGR" = "Unknown" ]; then
+  if [ -d "/data/adb/ksu" ] || [ -f "/data/adb/ksud" ]; then
+    ROOT_MGR="KernelSU"
+  elif [ -d "/data/adb/ap" ]; then
+    ROOT_MGR="APatch"
+  elif [ -d "/data/adb/magisk" ]; then
+    ROOT_MGR="Magisk"
+  fi
 fi
 
 {
@@ -272,7 +278,7 @@ fi
   for x in /system/etc/fonts.xml /system/etc/font_fallback.xml /product/etc/fonts_customization.xml /system_ext/etc/fonts_customization.xml; do
     if [ -f "$x" ]; then
       echo "FILE: $x ($(wc -c < "$x" 2>/dev/null | tr -d ' ') bytes)"
-      grep -in "emoji\|MiuiColor\|und-Zsye\|Zsye\|NotoColor" "$x" 2>/dev/null | head -15 | while read -r mline; do
+      grep -inE "emoji|MiuiColor|und-Zsye|Zsye|NotoColor" "$x" 2>/dev/null | head -15 | while read -r mline; do
         echo "   $mline"
       done
     fi
@@ -353,7 +359,7 @@ fi
   # fonts_customization.xml MIUI emoji ref check
   for _fcx in /product/etc/fonts_customization.xml /system/product/etc/fonts_customization.xml; do
     if [ -f "$_fcx" ]; then
-      _miui_refs=$(grep -c "MiuiColorEmoji\|MiuiEmoji" "$_fcx" 2>/dev/null || echo "0")
+      _miui_refs=$(grep -cE "MiuiColorEmoji|MiuiEmoji" "$_fcx" 2>/dev/null || echo "0")
       if [ "$_miui_refs" -gt 0 ]; then
         echo "fonts_custom.xml: ⚠ $_fcx has $_miui_refs MIUI emoji refs (overlay may not be active)"
       else
@@ -382,6 +388,9 @@ fi
   echo ""
   echo "─── [10. STAGE LOG: SERVICE RUNTIME (service.log - tail 120)] ─────────────"
   [ -f "$MODDIR/service.log" ] && tail -n 120 "$MODDIR/service.log" 2>/dev/null || echo "service.log not found."
+  echo ""
+  echo "─── [11. UNIFIED MODULE TIMELINE (module.log - tail 150)] ──────────────────"
+  [ -f "$MODDIR/module.log" ] && tail -n 150 "$MODDIR/module.log" 2>/dev/null || echo "module.log not found."
   echo ""
   echo "================================================================================"
   echo "                  END OF DIAGNOSTIC BUNDLE"

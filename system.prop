@@ -6,6 +6,8 @@
 # boot-completed.sh as a fallback. This file is kept for backwards
 # compatibility with older Android versions where it works reliably.
 
-ro.config.ringtone=IOSDefaultRingtone.ogg
-ro.config.notification_sound=IOSDefaultMessageNotification.ogg
-ro.config.alarm_alert=IOSDefaultAlarm.ogg
+# Sound properties are handled dynamically by boot-completed.sh and service.sh
+# based on user selections in the WebUI (config.prop).
+# ro.config.ringtone=IOSDefaultRingtone.ogg
+# ro.config.notification_sound=IOSDefaultMessageNotification.ogg
+# ro.config.alarm_alert=IOSDefaultAlarm.ogg

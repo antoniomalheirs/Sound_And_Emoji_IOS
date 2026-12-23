@@ -4,6 +4,26 @@
 
 # Changelogs
 
+#### V2.0.62 — WebUI Overhaul, Fixes for Issues #10–#14, Android 17 / One UI 9 & Slim Hardlink Build
+- **FIX (WebUI — Save & Reboot Freezes):** `config_manager.sh save_b64` now flushes `config.json`/`config.prop` immediately and launches `apply_config.sh` detached in the background; `confirmReboot()` skips redundant saves when no changes are pending; `reboot` runs asynchronously; removed `drop_caches` write that stalled Android WebView.
+- **FIX (WebUI — Issue #10 Logs Tab Overflow):** Switched `.main-segmented-nav` to a 4-column CSS Grid with compact mobile styling (`<= 440px`) so all 4 tabs (`Sounds`, `Visual`, `Actions`, `Logs`) fit cleanly inside the container across PT/EN/ES/ZH.
+- **FIX (Issue #10 — SukiSU Nova & KernelSU Fork Detection):** Replaced BRE `\|` alternation with POSIX `grep -qiE` across `device_detect.sh`, `customize.sh`, `dump_logs.sh`, and `service.sh` so `toybox grep` accurately detects `SukiSU Nova`, `SukiSU Ultra`, `ReSukiSU`, `BakaSU`, `KowSU`, `Wild KSU`, `MKSU`, and `KernelSU Next`.
+- **FIX (Issue #10 — Messenger Emojis Reverting):** Re-enabled `chattr +i` strictly on `app_ras_blobs/FacebookEmoji.ttf` (file only, never directory) after `restorecon` in `service.sh` and its watcher daemon so Messenger cannot unlink/replace the iOS font.
+- **FIX (Issue #10 — Realme / OPPO / OnePlus Audio):** Added automatic mirroring to OEM dynamic partitions (`/my_product`, `/my_stock`, `/my_heytap`, `/my_region`, `/my_carrier`, `/omc`, `/prism`, `/optics`) in `customize.sh`, removed live read-only partitions from `AUDIO_TARGETS`, and added ColorOS/RealmeUI/OxygenOS charging/wireless/camera aliases.
+- **FIX (Issues #11 & #12 — HyperOS / Gboard / Snapchat):** Preserved `grep -qiE` for `DisableMiFontOverlay` and `fonts.xml` diagnostics, Gboard speech model preservation, and EmojiCompat/emoji2 cache cleanup.
+- **COMPATIBILITY (Issue #13 — Android 17 / One UI 9):** Verified API-independent partition discovery and Samsung One UI 9.0 detection (`ro.build.version.oneui=90000`, API 37).
+- **FIX (Issue #14 — Safe Uninstall on One UI 9):** Removed unrelated `chmod 755` on all apps' `files/fonts`, validated numeric `USERID` before `pm enable --user`, and kept safe `/data/fonts/files/*` cleanup without deleting `/data/fonts`.
+- **FIX (Clean Logs):** Guarded all 40 `settings put/delete` calls in `apply_config.sh` behind a `SettingsProvider` Binder availability check (`safe_settings()`), eliminating `Failed transaction (2147483646)` spam.
+- **SIZE & STORAGE OPTIMIZATION:** Reduced ZIP size from **204.21 MB → 71.41 MB (-65%)** by deduplicating `font_source/`, `NotoColorEmojiFlags.ttf`, and `NotoColorEmojiLegacy.ttf` (generated/linked on install). Added hardlink-deduplicated mirroring (`hl_copy`/`hl_copy_dir` with `cp -f` fallback) in `customize.sh` and `apply_config.sh` so on-disk font copies share a single inode.
+
+#### Unreleased — Android 17 (API 37) and Samsung One UI 9 Compatibility (Issue #13)
+- **COMPATIBILITY:** Declared Android 17 and One UI 9 support. Installer/runtime logic uses API-independent partition discovery and Samsung property/component detection; removed comments that implied an Android 16 ceiling.
+- **FIX (Samsung audio paths):** Extended the runtime audio resolver in `service.sh`, `boot-completed.sh`, and `apply_config.sh` to search Samsung OMC, Prism, and Optics locations, matching the partitions detected during installation. Sound properties can now resolve the installed file when a Samsung ROM exposes audio only through those OEM paths.
+- **VALIDATION NOTE:** One UI 9 support has not yet been verified on a physical Galaxy device.
+
+#### Unreleased — Preserve Android Touch Sound Preference (Issue #10)
+- **FIX:** Removed boot-time writes that forced `sound_effects_enabled=1`. The module continues to map configured dock/undock sound files, while Android and the user keep control of whether system touch effects are enabled.
+
 #### V2.0.22 — 4-Layer Deep ROM Identification & Audit (crDroid, LineageOS, Axion OS, Evolution X)
 - **FEAT (4-Layer Deep ROM Identification):** Upgraded ROM identification from single-property queries to a comprehensive 4-layer detection engine across `customize.sh`, `service.sh`, and `dump_logs.sh`:
   - **Layer 1 (Property Service):** Queries `ro.crdroid.display.version`, `ro.crdroid.version`, `ro.crdroid.build.version`, `ro.crdroid.device`, `ro.lineage.display.version`, `ro.axion.display.version`, `ro.evolution.display.version`, `ro.build.description`, `ro.build.flavor`, and `ro.modversion`.

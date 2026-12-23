@@ -1,2 +1,4 @@
 *.zip
 *.log
+audio_source/
+font_source/
